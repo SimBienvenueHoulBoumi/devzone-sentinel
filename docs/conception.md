@@ -61,7 +61,8 @@ par tickets séparés.
 
 ## Livraison
 
-- Tag `vX.Y.Z` (livraisons repowarden) → CI du dépôt GitLab de déploiement : construit l'image (Kaniko), la pousse
-  dans Nexus `docker-hosted`, met à jour la version dans les manifestes → Argo CD synchronise.
-- Les manifestes (Deployment, Service, Ingress x2, RBAC, NetworkPolicy) vivent dans le dépôt de déploiement GitLab ;
-  ce dépôt-ci fournit le `Dockerfile`.
+- Tag `vX.Y.Z` (livraisons repowarden) → CI du dépôt GitLab de déploiement : construit l'image avec `ko` (sans
+  démon Docker), la pousse dans Nexus `docker-hosted`, met à jour la version dans les manifestes → Argo CD synchronise.
+  Commande : `KO_DOCKER_REPO=<registre Nexus docker-hosted>/devzone-sentinel ko build --bare --tags <tag> ./cmd/sentinel`.
+- Les manifestes (Deployment, Service, Ingress x2, RBAC, NetworkPolicy) vivent dans le dépôt de déploiement GitLab
+  (phase 2).

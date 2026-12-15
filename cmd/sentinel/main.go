@@ -18,9 +18,12 @@ import (
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/watch"
 )
 
+var version = "dev"
+
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
+	logger.Info("starting devzone-sentinel", "version", version)
 
 	cfg, err := config.Load()
 	if err != nil {
