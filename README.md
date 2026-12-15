@@ -15,7 +15,7 @@ Conception complète : [docs/conception.md](docs/conception.md).
 
 - Code : ce dépôt (GitHub, public), suivi des tickets et livraisons par repowarden. Le code est écrit par délégation
   à opencode (`repowarden agents delegate <n>`), relu avant chaque PR.
-- Image : construite dans devzone (runner GitLab du cluster, Kaniko) à chaque nouveau tag, publiée dans Nexus
+- Image : construite avec `ko` dans devzone (runner GitLab du cluster) à chaque nouveau tag, publiée dans Nexus
   (`docker-hosted`).
 - Déploiement : Argo CD, depuis un dépôt GitLab privé réservé au superadmin (manifestes et version déployée).
 
