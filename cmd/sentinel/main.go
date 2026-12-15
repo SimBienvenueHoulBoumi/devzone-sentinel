@@ -9,64 +9,77 @@ import (
 	"syscall"
 	"time"
 
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
+
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/config"
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/portal"
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/repair"
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/watch"
 )
 
 func main() {
-	os.Exit(run())
-}
+	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	slog.SetDefault(logger)
 
-func run() int {
 	cfg, err := config.Load()
 	if err != nil {
-		slog.Error("failed to load config", "err", err)
-		return 1
+		logger.Error("failed to load config", "err", err)
+		os.Exit(1)
 	}
 
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
-	slog.Info("starting devzone-sentinel",
-		"listenAddr", cfg.ListenAddr,
-		"dryRun", cfg.DryRun,
-		"notReadyAfter", cfg.NotReadyAfter.String(),
-		"repairAfter", cfg.RepairAfter.String(),
-		"repairMaxPerHour", cfg.RepairMaxPerHour,
-	)
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("ok"))
-	})
-
-	srv := &http.Server{
-		Addr:              cfg.ListenAddr,
-		Handler:           mux,
-		ReadHeaderTimeout: 5 * time.Second,
+	restCfg, err := rest.InClusterConfig()
+	if err != nil {
+		logger.Error("failed to load in-cluster kubernetes config", "err", err)
+		os.Exit(1)
+	}
+	client, err := kubernetes.NewForConfig(restCfg)
+	if err != nil {
+		logger.Error("failed to create kubernetes client", "err", err)
+		os.Exit(1)
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	store := watch.NewStore()
+	watcher := watch.NewWatcher(client, store, cfg.NotReadyAfter)
+	history := repair.NewHistory(500)
+	restarter := repair.NewKubeRestarter(client)
+	recorder := repair.NewKubeEventRecorder(client)
+	ownNamespace := os.Getenv("POD_NAMESPACE")
+	rep := repair.NewRepairer(store, history, restarter, recorder, cfg, ownNamespace)
 
-	errCh := make(chan error, 1)
+	handler := portal.NewHandler(store, history, portal.NewIngressLinkSource(watcher.IngressLister()), cfg.GroupsHeader)
+	srv := &http.Server{Addr: cfg.ListenAddr, Handler: handler}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	transitions := watcher.Subscribe()
 	go func() {
-		errCh <- srv.ListenAndServe()
+		logger.Info("starting watcher")
+		if err := watcher.Run(ctx); err != nil {
+			logger.Error("watcher stopped with error", "err", err)
+			cancel()
+		}
+	}()
+	go rep.Run(ctx, transitions)
+
+	go func() {
+		logger.Info("starting http server", "addr", cfg.ListenAddr)
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			logger.Error("http server error", "err", err)
+			cancel()
+		}
 	}()
 
-	select {
-	case err := <-errCh:
-		if err != nil && err != http.ErrServerClosed {
-			slog.Error("http server error", "err", err)
-			return 1
-		}
-	case <-ctx.Done():
-		slog.Info("shutdown signal received")
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := srv.Shutdown(shutdownCtx); err != nil {
-			slog.Error("http server shutdown error", "err", err)
-			return 1
-		}
-	}
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
+	<-sigCh
+	logger.Info("shutdown requested")
+	cancel()
 
-	return 0
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer shutdownCancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		logger.Error("http server shutdown error", "err", err)
+	}
 }
