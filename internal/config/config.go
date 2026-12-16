@@ -28,20 +28,28 @@ type Config struct {
 	MetricsRetention time.Duration
 	// MetricsDir is where the metrics snapshot is persisted; empty disables persistence.
 	MetricsDir string
+	// SaturationPercent is the node CPU or memory level (percent of allocatable) above which a node is saturated.
+	SaturationPercent float64
+	// SaturationSamples is how many consecutive samples must exceed SaturationPercent before saturation_start.
+	SaturationSamples int
+	// EventsToken is the bearer token probes must present to POST /api/events; empty disables the route.
+	EventsToken string
 }
 
 // Load reads configuration from environment variables.
 // An absent or empty variable keeps its default value.
 func Load() (Config, error) {
 	cfg := Config{
-		NotReadyAfter:    10 * time.Minute,
-		RepairAfter:      10 * time.Minute,
-		RepairMaxPerHour: 3,
-		DryRun:           false,
-		ListenAddr:       ":8080",
-		GroupsHeader:     "X-Auth-Request-Groups",
-		MetricsInterval:  30 * time.Second,
-		MetricsRetention: 24 * time.Hour,
+		NotReadyAfter:     10 * time.Minute,
+		RepairAfter:       10 * time.Minute,
+		RepairMaxPerHour:  3,
+		DryRun:            false,
+		ListenAddr:        ":8080",
+		GroupsHeader:      "X-Auth-Request-Groups",
+		MetricsInterval:   30 * time.Second,
+		MetricsRetention:  24 * time.Hour,
+		SaturationPercent: 90,
+		SaturationSamples: 3,
 	}
 
 	var err error
@@ -82,8 +90,36 @@ func Load() (Config, error) {
 	if v := os.Getenv("METRICS_DIR"); v != "" {
 		cfg.MetricsDir = v
 	}
+	if cfg.SaturationPercent, err = floatEnv("SATURATION_PERCENT", cfg.SaturationPercent); err != nil {
+		return Config{}, err
+	}
+	// Au-delà de 100 % de l'allouable, le seuil ne serait jamais atteint : c'est une erreur de réglage.
+	if cfg.SaturationPercent <= 0 || cfg.SaturationPercent > 100 {
+		return Config{}, fmt.Errorf("SATURATION_PERCENT must be in (0, 100], got %g", cfg.SaturationPercent)
+	}
+	if cfg.SaturationSamples, err = intEnv("SATURATION_SAMPLES", cfg.SaturationSamples); err != nil {
+		return Config{}, err
+	}
+	if cfg.SaturationSamples < 1 {
+		return Config{}, fmt.Errorf("SATURATION_SAMPLES must be >= 1, got %d", cfg.SaturationSamples)
+	}
+	// Le jeton vient d'un secret : il n'est jamais journalisé, seulement lu ici.
+	cfg.EventsToken = os.Getenv("EVENTS_TOKEN")
 
 	return cfg, nil
+}
+
+// floatEnv lit une variable décimale ; absente ou vide, la valeur par défaut est gardée.
+func floatEnv(key string, def float64) (float64, error) {
+	v := os.Getenv(key)
+	if v == "" {
+		return def, nil
+	}
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil {
+		return 0, fmt.Errorf("%s: invalid number %q: %w", key, v, err)
+	}
+	return f, nil
 }
 
 func durationEnv(key string, def time.Duration) (time.Duration, error) {
