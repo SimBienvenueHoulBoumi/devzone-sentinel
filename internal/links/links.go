@@ -1,4 +1,4 @@
-package portal
+package links
 
 import (
 	"sort"
@@ -16,10 +16,10 @@ const (
 
 // Link is a portal entry discovered from an Ingress.
 type Link struct {
-	Name        string
-	Description string
-	Group       string
-	URL         string
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Group       string `json:"group"`
+	URL         string `json:"url"`
 }
 
 // LinkSource provides links to display on the portal.
