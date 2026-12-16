@@ -12,8 +12,9 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/api"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/config"
-	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/portal"
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/links"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/repair"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/watch"
 )
@@ -50,7 +51,7 @@ func main() {
 	ownNamespace := os.Getenv("POD_NAMESPACE")
 	rep := repair.NewRepairer(store, history, restarter, recorder, cfg, ownNamespace)
 
-	handler := portal.NewHandler(store, history, portal.NewIngressLinkSource(watcher.IngressLister()), cfg.GroupsHeader)
+	handler := api.NewHandler(store, history, links.NewIngressLinkSource(watcher.IngressLister()), cfg.GroupsHeader)
 	srv := &http.Server{Addr: cfg.ListenAddr, Handler: handler}
 
 	ctx, cancel := context.WithCancel(context.Background())

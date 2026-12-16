@@ -1,13 +1,16 @@
 # devzone-sentinel
 
 Sentinelle de la plateforme devzone : **surveille toutes les applications du cluster et répare prudemment celles qui
-sont en erreur**, et sert de **portail** (liens vers les services) à la place de Homepage. Service Go qui tourne dans
-le cluster, déployé par Argo CD.
+sont en erreur**. L'interface utilisateur est une application Next.js dans le dépôt séparé `devzone-sentinel-web`
+(phase 2). Sentinel ne sert qu'une API JSON (contrat dans [docs/api.md](docs/api.md)).
 
-| Page | Qui | Contenu |
+| Route | Qui | Contenu |
 |---|---|---|
-| `/` | rôle `portail` | liens vers les services de la plateforme |
-| `/supervision` | rôle `superadmin` (seul le superadmin de la plateforme) | état en direct des applications, réparations et leur historique |
+| `GET /healthz` | public | `ok` |
+| `GET /api/me` | toujours autorisé | groupes et droits de l'appelant |
+| `GET /api/links` | rôle `portail` ou `superadmin` | liens vers les services de la plateforme |
+| `GET /api/apps` | rôle `superadmin` | état en direct des applications, réparations et leur historique |
+| `GET /api/history?limit=` | rôle `superadmin` | historique des réparations |
 
 Conception complète : [docs/conception.md](docs/conception.md).
 
