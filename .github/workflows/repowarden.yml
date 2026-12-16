@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
-      - uses: simdevWarden/repowarden@e08ecfa1faf910b667daad2cac3173a0c1faec31 # v4.18.4
+      - uses: simdevWarden/repowarden@47901eac7cb78d36a27cb1da621b1721cf2970a5 # v4.19.1
         with:
           strict: true # outillage installé ci-dessus : un outil absent fait échouer
           # Seule la branche d'intégration entre dans la principale : une PR
