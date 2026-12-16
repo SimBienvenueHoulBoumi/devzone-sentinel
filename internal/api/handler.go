@@ -2,22 +2,31 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/links"
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/metrics"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/repair"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/watch"
 )
+
+// MetricsQuerier est la source des séries de métriques (implémentée par metrics.Store).
+type MetricsQuerier interface {
+	Query(q metrics.Query) []metrics.Series
+}
 
 // Handler serves the JSON API.
 type Handler struct {
 	store        *watch.Store
 	history      *repair.History
 	links        links.LinkSource
+	metrics      MetricsQuerier
 	groupsHeader string
 	Now          func() time.Time
 	mux          *http.ServeMux
@@ -40,12 +49,20 @@ func NewHandler(store *watch.Store, history *repair.History, links links.LinkSou
 	h.mux.HandleFunc("/api/links", h.handleLinks)
 	h.mux.HandleFunc("/api/apps", h.handleApps)
 	h.mux.HandleFunc("/api/history", h.handleHistory)
+	h.mux.HandleFunc("/api/metrics", h.handleMetrics)
+	return h
+}
+
+// WithMetrics branche la source de métriques. Sans elle, /api/metrics répond des séries vides.
+// Pourquoi un setter : NewHandler garde sa signature, utilisée par tous les tests existants.
+func (h *Handler) WithMetrics(m MetricsQuerier) *Handler {
+	h.metrics = m
 	return h
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
-	case "/healthz", "/api/me", "/api/links", "/api/apps", "/api/history":
+	case "/healthz", "/api/me", "/api/links", "/api/apps", "/api/history", "/api/metrics":
 		h.mux.ServeHTTP(w, r)
 	default:
 		writeError(w, http.StatusNotFound, "not_found")
@@ -172,6 +189,110 @@ func (h *Handler) handleHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, out)
 }
+
+// metricsParams regroupe les paramètres validés de /api/metrics.
+type metricsParams struct {
+	metric string
+	scope  string
+	unit   string
+	name   string
+	rng    time.Duration
+	step   time.Duration
+}
+
+// metricsResponse est la réponse de /api/metrics ; l'unité est celle des valeurs de la série.
+type metricsResponse struct {
+	Metric string             `json:"metric"`
+	Unit   string             `json:"unit"`
+	Series []metricsSeriesRow `json:"series"`
+}
+
+// metricsSeriesRow est une série : ses labels et ses points [unix, valeur].
+type metricsSeriesRow struct {
+	Labels map[string]string `json:"labels"`
+	Points [][2]float64      `json:"points"`
+}
+
+// handleMetrics sert les séries de métriques, réservé au superadmin comme /api/apps.
+// Pourquoi la vérification des droits d'abord : un appelant sans droit ne doit pas apprendre si ses paramètres sont valides.
+func (h *Handler) handleMetrics(w http.ResponseWriter, r *http.Request) {
+	groups := h.groups(r)
+	if !groups["superadmin"] {
+		writeError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	params, err := parseMetricsParams(r.URL.Query())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request")
+		return
+	}
+
+	now := h.Now()
+	series := []metrics.Series{}
+	if h.metrics != nil {
+		series = h.metrics.Query(metrics.Query{
+			Metric: params.metric,
+			Scope:  params.scope,
+			Unit:   params.unit,
+			Name:   params.name,
+			From:   now.Add(-params.rng),
+			To:     now,
+			Step:   params.step,
+		})
+	}
+
+	out := metricsResponse{Metric: params.metric, Unit: params.unit, Series: make([]metricsSeriesRow, 0, len(series))}
+	for _, s := range series {
+		pts := make([][2]float64, 0, len(s.Points))
+		for _, p := range s.Points {
+			pts = append(pts, [2]float64{float64(p.Time.Unix()), p.Value})
+		}
+		out.Series = append(out.Series, metricsSeriesRow{
+			Labels: map[string]string{"scope": s.Key.Scope, "name": s.Key.Name},
+			Points: pts,
+		})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// parseMetricsParams valide les paramètres de /api/metrics ; toute valeur hors bornes est refusée (400).
+// Pourquoi refuser plutôt que corriger : un pas silencieusement relevé fausserait la courbe affichée sans que personne ne le voie.
+func parseMetricsParams(q url.Values) (metricsParams, error) {
+	var p metricsParams
+
+	p.metric = q.Get("metric")
+	if p.metric != metrics.MetricCPU && p.metric != metrics.MetricMemory {
+		return p, errBadParam
+	}
+	p.scope = q.Get("scope")
+	if p.scope != metrics.ScopeNode && p.scope != metrics.ScopeNamespace && p.scope != metrics.ScopeApp {
+		return p, errBadParam
+	}
+	p.unit = metrics.UnitFor(p.metric, p.scope)
+	p.name = q.Get("name")
+
+	p.rng = metrics.DefaultRange
+	if v := q.Get("range"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 || d > metrics.MaxRange {
+			return p, errBadParam
+		}
+		p.rng = d
+	}
+
+	p.step = metrics.DefaultStep
+	if v := q.Get("step"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < metrics.MinStep {
+			return p, errBadParam
+		}
+		p.step = d
+	}
+	return p, nil
+}
+
+// errBadParam signale un paramètre de requête invalide ; le détail n'est pas exposé au client.
+var errBadParam = errors.New("paramètre invalide")
 
 func (h *Handler) groups(r *http.Request) map[string]bool {
 	out := map[string]bool{}

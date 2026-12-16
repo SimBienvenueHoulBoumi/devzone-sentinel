@@ -108,6 +108,68 @@ func TestLoadRepairMaxPerHourZero(t *testing.T) {
 	}
 }
 
+func TestLoadMetricsDefaults(t *testing.T) {
+	clearConfigEnv(t)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() unexpected error: %v", err)
+	}
+	if cfg.MetricsInterval != 30*time.Second {
+		t.Errorf("MetricsInterval = %v, want 30s", cfg.MetricsInterval)
+	}
+	if cfg.MetricsRetention != 24*time.Hour {
+		t.Errorf("MetricsRetention = %v, want 24h", cfg.MetricsRetention)
+	}
+	if cfg.MetricsDir != "" {
+		t.Errorf("MetricsDir = %q, want empty (persistence disabled)", cfg.MetricsDir)
+	}
+}
+
+func TestLoadMetricsFromEnv(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("METRICS_INTERVAL", "1m")
+	t.Setenv("METRICS_RETENTION", "6h")
+	t.Setenv("METRICS_DIR", "/data/metrics")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() unexpected error: %v", err)
+	}
+	if cfg.MetricsInterval != time.Minute {
+		t.Errorf("MetricsInterval = %v, want 1m", cfg.MetricsInterval)
+	}
+	if cfg.MetricsRetention != 6*time.Hour {
+		t.Errorf("MetricsRetention = %v, want 6h", cfg.MetricsRetention)
+	}
+	if cfg.MetricsDir != "/data/metrics" {
+		t.Errorf("MetricsDir = %q, want /data/metrics", cfg.MetricsDir)
+	}
+}
+
+func TestLoadMetricsInvalidValues(t *testing.T) {
+	tests := []struct {
+		name string
+		env  map[string]string
+	}{
+		{name: "invalid interval", env: map[string]string{"METRICS_INTERVAL": "soon"}},
+		{name: "zero interval", env: map[string]string{"METRICS_INTERVAL": "0s"}},
+		{name: "invalid retention", env: map[string]string{"METRICS_RETENTION": "a day"}},
+		{name: "retention shorter than interval", env: map[string]string{"METRICS_INTERVAL": "2m", "METRICS_RETENTION": "1m"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			clearConfigEnv(t)
+			for k, v := range tt.env {
+				t.Setenv(k, v)
+			}
+			if _, err := Load(); err == nil {
+				t.Fatalf("Load() expected error for %v", tt.env)
+			}
+		})
+	}
+}
+
 // clearConfigEnv clears config env vars to isolate each test.
 // An empty value is treated as unset by Load (default applies).
 func clearConfigEnv(t *testing.T) {
@@ -119,6 +181,9 @@ func clearConfigEnv(t *testing.T) {
 		"DRY_RUN",
 		"LISTEN_ADDR",
 		"GROUPS_HEADER",
+		"METRICS_INTERVAL",
+		"METRICS_RETENTION",
+		"METRICS_DIR",
 	} {
 		t.Setenv(k, "")
 	}

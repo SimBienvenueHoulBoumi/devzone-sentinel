@@ -30,6 +30,29 @@ par tickets séparés.
 - Chaque réparation : événement Kubernetes sur l'objet, entrée dans l'historique (horodatage, raison, résultat).
 - Mode `dryRun` (réglage) : décide et journalise sans rien modifier.
 
+## Métriques
+
+- **Collecte** (`internal/metrics`), toutes les `METRICS_INTERVAL` (30 s par défaut) :
+  - nœuds : `GET /apis/metrics.k8s.io/v1beta1/nodes`, rapportés à l'allouable du nœud, en pourcentage et en valeur brute
+    (millicores, octets) ;
+  - pods : `GET /apis/metrics.k8s.io/v1beta1/pods`, agrégés par namespace et par application. Le nom d'application est le
+    label `app.kubernetes.io/name`, sinon le propriétaire du pod (sans le hash de ReplicaSet), sinon le nom du pod.
+    Une application est nommée `<namespace>/<application>` pour que deux « api » de namespaces différents restent distincts.
+  - Le client Kubernetes est celui de `watch`. L'accès à Kubernetes passe par une interface (`KubeSource`) pour que la
+    collecte soit testée avec un faux client.
+  - Si metrics-server est absent, un seul avertissement est journalisé et les séries restent vides ; rien ne plante.
+- **Stockage** : un tampon circulaire par série, dimensionné pour `METRICS_RETENTION` (24 h par défaut) à la cadence
+  de collecte. La mémoire par série reste donc bornée.
+- **Persistance** : instantané JSON `{"version":1,...}` écrit dans `METRICS_DIR` (fichier temporaire puis renommage,
+  donc jamais de fichier tronqué) toutes les 5 min et à l'arrêt (SIGTERM). Au démarrage, rechargement en écartant les
+  points plus anciens que la fenêtre. `METRICS_DIR` vide désactive la persistance.
+- **Lecture** : `GET /api/metrics` (superadmin, voir `docs/api.md`). Les nœuds sont exposés en pourcentage ; les
+  namespaces et applications en millicores (CPU) ou en octets (mémoire). Le rééchantillonnage se fait par moyenne.
+- **Évolution** : la route ne dépend pas du stockage. Un backend Prometheus pourra remplacer le magasin en mémoire
+  derrière la même interface de requête, sans changer le contrat JSON.
+- **RBAC** : lecture seule (`get`, `list`) sur `metrics.k8s.io`, pour `nodes` et `pods`. Les manifestes sont dans le
+  dépôt de déploiement, pas dans ce dépôt.
+
 ## Portail
 
 L'interface utilisateur est une application Next.js dans le dépôt séparé `devzone-sentinel-web` (déploiement et
@@ -59,7 +82,7 @@ même règle que Nexus) ; absent ou vide signifie aucun droit.
 - Tests Go : décisions de réparation (seuils, plafond, exclusions, dry-run) sur des objets construits en test ;
   client-go `fake` pour le redémarrage ; `httptest` pour l'API et les droits d'accès.
 - Réglages par variables d'environnement (posées par les manifestes) : `NOT_READY_AFTER`, `REPAIR_AFTER`,
-  `REPAIR_MAX_PER_HOUR`, `DRY_RUN`, `LISTEN_ADDR`, `GROUPS_HEADER`.
+  `REPAIR_MAX_PER_HOUR`, `DRY_RUN`, `LISTEN_ADDR`, `GROUPS_HEADER`, `METRICS_INTERVAL`, `METRICS_RETENTION`, `METRICS_DIR`.
 
 ## Sécurité
 
@@ -77,7 +100,7 @@ même règle que Nexus) ; absent ou vide signifie aucun droit.
 - Tests Go : décisions de réparation (seuils, plafond, exclusions, dry-run) sur des objets construits en test ;
   client-go `fake` pour le redémarrage ; `httptest` pour l'API (formes JSON et droits d'accès).
 - Réglages par variables d'environnement (posées par les manifestes) : `NOT_READY_AFTER`, `REPAIR_AFTER`,
-  `REPAIR_MAX_PER_HOUR`, `DRY_RUN`, `LISTEN_ADDR`, `GROUPS_HEADER`.
+  `REPAIR_MAX_PER_HOUR`, `DRY_RUN`, `LISTEN_ADDR`, `GROUPS_HEADER`, `METRICS_INTERVAL`, `METRICS_RETENTION`, `METRICS_DIR`.
 
 ## Livraison
 
