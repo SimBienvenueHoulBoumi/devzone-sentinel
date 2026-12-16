@@ -39,7 +39,7 @@ func Load() (Config, error) {
 		RepairMaxPerHour: 3,
 		DryRun:           false,
 		ListenAddr:       ":8080",
-		GroupsHeader:     "X-Forwarded-Groups",
+		GroupsHeader:     "X-Auth-Request-Groups",
 		MetricsInterval:  30 * time.Second,
 		MetricsRetention: 24 * time.Hour,
 	}
