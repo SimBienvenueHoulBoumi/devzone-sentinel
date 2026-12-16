@@ -15,6 +15,8 @@ import (
 	corelisters "k8s.io/client-go/listers/core/v1"
 	netlisters "k8s.io/client-go/listers/networking/v1"
 	"k8s.io/client-go/tools/cache"
+
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/events"
 )
 
 // Watcher watches cluster workloads and keeps a Store up to date.
@@ -32,6 +34,19 @@ type Watcher struct {
 
 	subsMu sync.Mutex
 	subs   []chan AppState
+
+	// applyMu sérialise la lecture de l'état précédent, sa mise à jour et la publication de la transition.
+	// Pourquoi : deux informers peuvent évaluer la même application ; sans verrou, une transition serait publiée deux fois.
+	applyMu sync.Mutex
+	// events reçoit les transitions santé/erreur ; nil désactive la publication.
+	events events.Publisher
+}
+
+// WithEvents branche le bus d'événements. Sans lui, les transitions ne sont pas publiées.
+// Pourquoi un setter : NewWatcher garde sa signature, utilisée par les tests existants.
+func (w *Watcher) WithEvents(p events.Publisher) *Watcher {
+	w.events = p
+	return w
 }
 
 // NewWatcher creates a Watcher. Call Run to start informers.
@@ -190,11 +205,19 @@ func (w *Watcher) podsForNamespace(ns string) []corev1.Pod {
 	return out
 }
 
+// apply enregistre l'état d'une application, publie sa transition éventuelle, puis notifie les abonnés.
+// Pourquoi lire l'état précédent sous le verrou : la transition ne doit être comparée qu'à celui qui vient d'être remplacé.
 func (w *Watcher) apply(state AppState) {
+	w.applyMu.Lock()
+	defer w.applyMu.Unlock()
+
+	prev, had := w.store.Get(state.Key)
 	changed := w.store.Update(state)
 	if !changed {
 		return
 	}
+	w.publishTransition(prev, had, state)
+
 	w.subsMu.Lock()
 	subs := append([]chan AppState(nil), w.subs...)
 	w.subsMu.Unlock()
@@ -204,4 +227,41 @@ func (w *Watcher) apply(state AppState) {
 		default:
 		}
 	}
+}
+
+// publishTransition publie un événement quand une application passe en erreur ou se rétablit.
+// Pourquoi ignorer un simple changement de raison : passer de NotReady à CrashLoopBackOff reste une erreur déjà signalée.
+// Une application vue pour la première fois en erreur est signalée : un démarrage sur un cluster déjà cassé doit l'afficher.
+func (w *Watcher) publishTransition(prev AppState, had bool, state AppState) {
+	if w.events == nil {
+		return
+	}
+	name := state.Key.Namespace + "/" + state.Key.Name
+	switch {
+	case state.Healthy && had && !prev.Healthy:
+		w.events.Publish(events.Event{
+			Source:   events.SourceSentinel,
+			Kind:     events.KindAppRecovered,
+			Severity: events.SeverityInfo,
+			Subject:  name,
+			Message:  state.Key.Kind + " rétabli",
+		})
+	case !state.Healthy && (!had || prev.Healthy):
+		w.events.Publish(events.Event{
+			Source:   events.SourceSentinel,
+			Kind:     events.KindAppUnhealthy,
+			Severity: unhealthySeverity(state.Reason),
+			Subject:  name,
+			Message:  state.Key.Kind + " en erreur : " + state.Reason,
+		})
+	}
+}
+
+// unhealthySeverity donne la gravité d'une erreur d'application.
+// Pourquoi : un NotReady peut être transitoire (rollout en cours), alors qu'un CrashLoopBackOff ou un échec de pull est une panne franche.
+func unhealthySeverity(reason string) events.Severity {
+	if reason == ReasonNotReady {
+		return events.SeverityWarning
+	}
+	return events.SeverityCritical
 }

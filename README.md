@@ -12,6 +12,38 @@ sont en erreur**. L'interface utilisateur est une application Next.js dans le d�
 | `GET /api/apps` | rôle `superadmin` | état en direct des applications, réparations et leur historique |
 | `GET /api/history?limit=` | rôle `superadmin` | historique des réparations |
 | `GET /api/metrics?metric=&scope=&name=&range=&step=` | rôle `superadmin` | séries CPU et mémoire (nœuds, namespaces, applications) |
+| `GET /api/events?limit=` | rôle `superadmin` | événements récents (saturations, pannes, réparations, sondes) |
+| `GET /api/events/stream` | rôle `superadmin` | flux SSE des événements, reprise par `Last-Event-ID` |
+| `POST /api/events` | jeton `EVENTS_TOKEN` (sondes) | publication d'un événement par une sonde ; 404 si `EVENTS_TOKEN` est vide |
+
+## Événements
+
+Sentinel garde les 1 000 derniers événements : débuts et fins de saturation d'un nœud (CPU ou mémoire au-dessus de
+`SATURATION_PERCENT` pendant `SATURATION_SAMPLES` mesures), applications en erreur ou rétablies, réparations et
+leur résultat. Les sondes de l'hôte publient aussi leurs alertes avec `POST /api/events`, authentifié par
+`EVENTS_TOKEN` (60 requêtes par minute au plus).
+
+Les événements suivent la même persistance que les métriques (`METRICS_DIR`). Détails, format et exemples :
+[docs/api.md](docs/api.md) et [docs/conception.md](docs/conception.md).
+
+## Réglages
+
+Variables d'environnement, toutes facultatives (valeur par défaut entre parenthèses) :
+
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `NOT_READY_AFTER` | `10m` | durée sans répliques prêtes avant qu'une application soit en erreur |
+| `REPAIR_AFTER` | `10m` | durée en erreur avant une réparation |
+| `REPAIR_MAX_PER_HOUR` | `3` | réparations maximum par application et par heure (`0` désactive) |
+| `DRY_RUN` | `false` | décide et journalise sans rien modifier |
+| `LISTEN_ADDR` | `:8080` | adresse d'écoute HTTP |
+| `GROUPS_HEADER` | `X-Forwarded-Groups` | en-tête des groupes transmis par le SSO |
+| `METRICS_INTERVAL` | `30s` | cadence de collecte des métriques |
+| `METRICS_RETENTION` | `24h` | fenêtre gardée en mémoire pour les métriques |
+| `METRICS_DIR` | vide | répertoire des instantanés (métriques et événements) ; vide désactive la persistance |
+| `SATURATION_PERCENT` | `90` | seuil de saturation d'un nœud, en pourcentage de l'allouable (0 à 100) |
+| `SATURATION_SAMPLES` | `3` | mesures consécutives au-dessus du seuil avant l'événement de début |
+| `EVENTS_TOKEN` | vide | jeton des sondes pour `POST /api/events` ; vide désactive la route. Le fournir par un secret |
 
 ## Métriques
 

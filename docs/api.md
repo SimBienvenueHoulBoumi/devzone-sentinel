@@ -155,6 +155,134 @@ Réponse :
 
 Erreurs : 403 `{"error":"forbidden"}` ; 400 `{"error":"bad_request"}` pour un paramètre invalide.
 
+### `GET /api/events?limit=100`
+
+Retourne les événements récents (saturations de nœuds, applications en erreur ou rétablies, réparations),
+du plus récent au plus ancien. Exige le rôle `superadmin`, sinon 403.
+
+Paramètre de requête :
+- `limit` : nombre maximum d'événements (défaut `100`, borné à `1000`). Une valeur invalide ou négative
+  est ignorée (défaut appliqué).
+
+Chaque événement a la forme suivante :
+- `id` : identifiant croissant, utilisé par `Last-Event-ID` sur le flux ;
+- `time` : date RFC 3339 UTC, à la seconde ;
+- `source` : `sentinel` pour les événements internes, `probe:<nom>` pour ceux d'une sonde ;
+- `kind` : `saturation_start`, `saturation_end`, `app_unhealthy`, `app_recovered`, `repair` ou `info` ;
+- `severity` : `info`, `warning` ou `critical` ;
+- `subject` : cible de l'événement (nœud, ou `namespace/application`) ;
+- `message` : texte lisible.
+
+Requête : `GET /api/events?limit=5`
+
+Réponse :
+
+```json
+[
+  {
+    "id": "42",
+    "time": "2026-01-01T01:12:00Z",
+    "source": "sentinel",
+    "kind": "app_unhealthy",
+    "severity": "critical",
+    "subject": "shop/api",
+    "message": "Deployment en erreur : CrashLoopBackOff"
+  },
+  {
+    "id": "41",
+    "time": "2026-01-01T01:10:00Z",
+    "source": "probe:nginx",
+    "kind": "info",
+    "severity": "warning",
+    "subject": "web",
+    "message": "nginx répond en 2 s"
+  }
+]
+```
+
+Sans événement, la réponse est `[]`. Erreur 403 : `{"error":"forbidden"}`.
+
+### `GET /api/events/stream`
+
+Flux des événements en **Server-Sent Events** (`Content-Type: text/event-stream`). Exige le rôle `superadmin`,
+sinon 403 (réponse JSON classique, sans flux).
+
+Format : chaque événement est une ligne `id:` suivie d'une ligne `data:` contenant le JSON de l'événement
+(celui de `GET /api/events`), puis une ligne vide. Un battement de cœur, commentaire `: heartbeat`, est envoyé
+toutes les 25 secondes quand le flux est silencieux.
+
+- **Reprise** : le client renvoie le dernier `id` reçu dans l'en-tête `Last-Event-ID` (le navigateur le fait
+  seul avec `EventSource`). Le serveur rejoue alors les événements postérieurs, s'ils sont encore en mémoire.
+- **Abonné trop lent** : le serveur coupe le flux plutôt que de ralentir les producteurs. Le client se reconnecte
+  avec son `Last-Event-ID` et ne perd rien tant que l'écart reste dans les 1 000 derniers événements.
+- **Déconnexion** : le serveur libère l'abonnement dès que le client ferme la connexion.
+
+Requête :
+
+```bash
+curl -N -H 'X-Forwarded-Groups: superadmin' -H 'Last-Event-ID: 41' \
+  https://sentinel.example/api/events/stream
+```
+
+Réponse (extrait) :
+
+```text
+id: 42
+data: {"id":"42","time":"2026-01-01T01:12:00Z","source":"sentinel","kind":"app_unhealthy","severity":"critical","subject":"shop/api","message":"Deployment en erreur : CrashLoopBackOff"}
+
+: heartbeat
+
+```
+
+### `POST /api/events`
+
+Permet à une sonde (par exemple `devzone-probes`) de publier un événement sur le tableau de bord.
+**N'utilise pas l'en-tête des groupes** : l'accès repose sur un jeton partagé, `EVENTS_TOKEN`, présenté
+en `Authorization: Bearer <jeton>`. Le jeton est comparé en temps constant ; il doit venir d'un secret,
+jamais d'un fichier versionné.
+
+Garde-fous :
+- `EVENTS_TOKEN` vide : la route répond **404** (`{"error":"not_found"}`), comme si elle n'existait pas.
+- jeton absent ou faux : **401** (`{"error":"unauthorized"}`), avec `WWW-Authenticate: Bearer`.
+- débit : **60 requêtes par minute** au total, toutes sondes confondues ; au-delà, **429**
+  (`{"error":"rate_limited"}`). Les requêtes non authentifiées ne consomment pas ce quota.
+- corps : **4 Kio** au plus ; au-delà, **413** (`{"error":"payload_too_large"}`).
+
+Corps (JSON) :
+- `probe` (requis) : nom de la sonde, `[a-z0-9][a-z0-9_-]{0,62}`. Il forme la source `probe:<nom>` ;
+- `kind` (requis) : l'une des valeurs listées plus haut ;
+- `severity` (requis) : `info`, `warning` ou `critical` ;
+- `subject` (facultatif) : au plus 200 caractères ;
+- `message` (requis) : au plus 1 024 caractères.
+
+La source ne se choisit pas : un champ `source` envoyé par la sonde est ignoré. Les champs inconnus sont ignorés.
+
+Requête :
+
+```bash
+curl -X POST https://sentinel.example/api/events \
+  -H "Authorization: Bearer $EVENTS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"probe":"nginx","kind":"info","severity":"warning","subject":"web","message":"nginx répond en 2 s"}'
+```
+
+Réponse **201** : l'événement enregistré, avec son `id` et sa `source` (`probe:nginx`).
+
+```json
+{
+  "id": "43",
+  "time": "2026-01-01T01:15:00Z",
+  "source": "probe:nginx",
+  "kind": "info",
+  "severity": "warning",
+  "subject": "web",
+  "message": "nginx répond en 2 s"
+}
+```
+
+Erreurs : 400 `{"error":"bad_request"}` (JSON invalide, champ hors règle) ; 401 ; 404 ; 405 (méthode
+autre que GET ou POST) ; 413 ; 429.
+
 ### Toute autre route
 
 Répond 404 JSON :
@@ -170,6 +298,11 @@ aucune page HTML ni aucun fichier statique par sentinel.
 
 | Code HTTP | Corps JSON | Signification |
 |-----------|------------|---------------|
-| 400 | `{"error":"bad_request"}` | paramètre de requête invalide (`/api/metrics`) |
+| 400 | `{"error":"bad_request"}` | paramètre de requête invalide (`/api/metrics`), corps de sonde invalide (`POST /api/events`) |
+| 401 | `{"error":"unauthorized"}` | jeton de sonde absent ou faux (`POST /api/events`) |
 | 403 | `{"error":"forbidden"}` | droits insuffisants |
-| 404 | `{"error":"not_found"}` | route inconnue |
+| 404 | `{"error":"not_found"}` | route inconnue, ou `POST /api/events` sans `EVENTS_TOKEN` |
+| 405 | `{"error":"method_not_allowed"}` | méthode non prise en charge (`/api/events`) |
+| 413 | `{"error":"payload_too_large"}` | corps de sonde au-delà de 4 Kio |
+| 429 | `{"error":"rate_limited"}` | plus de 60 requêtes de sondes par minute |
+| 503 | `{"error":"unavailable"}` | flux d'événements sans bus branché |
