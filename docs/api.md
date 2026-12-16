@@ -6,7 +6,7 @@ l'application frontend `devzone-sentinel-web`.
 Toutes les réponses (succès et erreurs) utilisent `Content-Type: application/json; charset=utf-8`.
 Les dates sont encodées en RFC 3339 (UTC). Les noms de champs sont en camelCase.
 
-L'authentification repose sur l'en-tête configuré par `GROUPS_HEADER` (défaut `X-Forwarded-Groups`).
+L'authentification repose sur l'en-tête configuré par `GROUPS_HEADER` (défaut `X-Auth-Request-Groups`).
 Un en-tête absent ou vide signifie qu'aucun groupe n'est porté, donc aucun droit.
 Les groupes sont séparés par des virgules ; les espaces autour sont ignorés.
 

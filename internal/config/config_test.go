@@ -29,8 +29,8 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.ListenAddr != ":8080" {
 		t.Errorf("ListenAddr = %q, want %q", cfg.ListenAddr, ":8080")
 	}
-	if cfg.GroupsHeader != "X-Forwarded-Groups" {
-		t.Errorf("GroupsHeader = %q, want %q", cfg.GroupsHeader, "X-Forwarded-Groups")
+	if cfg.GroupsHeader != "X-Auth-Request-Groups" {
+		t.Errorf("GroupsHeader = %q, want %q", cfg.GroupsHeader, "X-Auth-Request-Groups")
 	}
 }
 
