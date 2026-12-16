@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/config"
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/events"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/watch"
 )
 
@@ -25,6 +26,30 @@ type Repairer struct {
 	now          func() time.Time
 	interval     time.Duration
 	log          *slog.Logger
+	// events reçoit chaque action avec son résultat ; nil désactive la publication.
+	events events.Publisher
+}
+
+// WithEvents branche le bus d'événements pour publier les actions et leurs résultats.
+// Pourquoi un setter : NewRepairer garde sa signature, utilisée par les tests existants.
+func (r *Repairer) WithEvents(p events.Publisher) *Repairer {
+	r.events = p
+	return r
+}
+
+// publish envoie une action de réparation au bus. Un bus absent ne fait rien.
+// Pourquoi séparer : chaque branche de handle publie avec le même sujet et la même source.
+func (r *Repairer) publish(key watch.AppKey, sev events.Severity, msg string) {
+	if r.events == nil {
+		return
+	}
+	r.events.Publish(events.Event{
+		Source:   events.SourceSentinel,
+		Kind:     events.KindRepair,
+		Severity: sev,
+		Subject:  key.Namespace + "/" + key.Name,
+		Message:  msg,
+	})
 }
 
 // NewRepairer creates a Repairer.
@@ -80,10 +105,12 @@ func (r *Repairer) handle(ctx context.Context, s watch.AppState) {
 		if r.recorder != nil {
 			r.recorder.Event(s.Key, "Warning", "SentinelGaveUp", "repair quota exceeded, app abandoned until healthy")
 		}
+		r.publish(s.Key, events.SeverityWarning, "réparation abandonnée : quota atteint ("+d.Reason+")")
 	case ActionRestart:
 		if r.cfg.DryRun {
 			r.history.Add(Entry{Time: now, Key: s.Key, Action: ActionRestart, Reason: d.Reason, Result: "dry-run", DryRun: true})
 			r.log.Info("dry-run: would restart app", "kind", s.Key.Kind, "namespace", s.Key.Namespace, "name", s.Key.Name, "reason", d.Reason)
+			r.publish(s.Key, events.SeverityInfo, "dry-run : redémarrage simulé ("+d.Reason+")")
 			return
 		}
 		err := r.restarter.Restart(ctx, s.Key, now)
@@ -93,6 +120,7 @@ func (r *Repairer) handle(ctx context.Context, s watch.AppState) {
 			if r.recorder != nil {
 				r.recorder.Event(s.Key, "Warning", "SentinelRestartFailed", "restart failed: "+err.Error())
 			}
+			r.publish(s.Key, events.SeverityWarning, "redémarrage en échec ("+d.Reason+") : "+err.Error())
 			return
 		}
 		r.history.Add(Entry{Time: now, Key: s.Key, Action: ActionRestart, Reason: d.Reason, Result: "ok"})
@@ -100,5 +128,6 @@ func (r *Repairer) handle(ctx context.Context, s watch.AppState) {
 		if r.recorder != nil {
 			r.recorder.Event(s.Key, "Normal", "SentinelRestart", "restarted app: "+d.Reason)
 		}
+		r.publish(s.Key, events.SeverityInfo, "application redémarrée ("+d.Reason+")")
 	}
 }

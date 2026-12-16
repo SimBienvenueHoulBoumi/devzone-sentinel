@@ -14,8 +14,11 @@ import (
 
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/api"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/config"
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/events"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/links"
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/metrics"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/repair"
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/saturation"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/watch"
 )
 
@@ -43,21 +46,49 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Événements : le bus est partagé par les producteurs (watch, repair, saturation) et par l'API.
+	bus := events.NewBus(events.DefaultCapacity, time.Now)
+	// Les événements sont persistés dans METRICS_DIR, à côté des métriques, et rechargés avant tout producteur.
+	eventsPersister := events.NewPersister(cfg.MetricsDir, bus, logger)
+	if err := eventsPersister.Load(); err != nil {
+		// Un instantané illisible ne doit pas empêcher le démarrage : on repart à vide.
+		logger.Warn("instantané d'événements ignoré", "err", err)
+	}
+
 	store := watch.NewStore()
-	watcher := watch.NewWatcher(client, store, cfg.NotReadyAfter)
+	watcher := watch.NewWatcher(client, store, cfg.NotReadyAfter).WithEvents(bus)
 	history := repair.NewHistory(500)
 	restarter := repair.NewKubeRestarter(client)
 	recorder := repair.NewKubeEventRecorder(client)
 	ownNamespace := os.Getenv("POD_NAMESPACE")
-	rep := repair.NewRepairer(store, history, restarter, recorder, cfg, ownNamespace)
+	rep := repair.NewRepairer(store, history, restarter, recorder, cfg, ownNamespace).WithEvents(bus)
 
-	handler := api.NewHandler(store, history, links.NewIngressLinkSource(watcher.IngressLister()), cfg.GroupsHeader)
+	// Métriques : le magasin est rechargé avant la première collecte pour que les courbes reprennent où elles s'étaient arrêtées.
+	metricsStore := metrics.NewStore(cfg.MetricsRetention, cfg.MetricsInterval)
+	persister := metrics.NewPersister(cfg.MetricsDir, metricsStore, logger)
+	if err := persister.Load(time.Now()); err != nil {
+		// Un instantané illisible ne doit pas empêcher le démarrage : on repart à vide.
+		logger.Warn("instantané de métriques ignoré", "err", err)
+	}
+	collector := metrics.NewCollector(metrics.NewKubeSource(client), metricsStore, cfg.MetricsInterval, logger)
+	// Saturation : lit les mesures du magasin et publie les débuts et fins de saturation des nœuds.
+	detector := saturation.NewDetector(metricsStore, bus, cfg.SaturationPercent, cfg.SaturationSamples, cfg.MetricsInterval, time.Now())
+
+	// Le jeton des sondes n'est jamais journalisé : on indique seulement si la route est active.
+	logger.Info("POST /api/events", "enabled", cfg.EventsToken != "")
+	handler := api.NewHandler(store, history, links.NewIngressLinkSource(watcher.IngressLister()), cfg.GroupsHeader).
+		WithMetrics(metricsStore).
+		WithEvents(bus, cfg.EventsToken)
 	srv := &http.Server{Addr: cfg.ListenAddr, Handler: handler}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	transitions := watcher.Subscribe()
+	go collector.Run(ctx)
+	go detector.Run(ctx)
+	go persister.Run(ctx)
+	go eventsPersister.Run(ctx)
 	go func() {
 		logger.Info("starting watcher")
 		if err := watcher.Run(ctx); err != nil {
@@ -85,5 +116,13 @@ func main() {
 	defer shutdownCancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("http server shutdown error", "err", err)
+	}
+	// Dernier instantané à l'arrêt : sans lui, jusqu'à 5 min de courbes seraient perdues.
+	if err := persister.Save(); err != nil {
+		logger.Error("sauvegarde finale des métriques impossible", "err", err)
+	}
+	// Même principe pour les événements : le dernier état du journal doit survivre à l'arrêt.
+	if err := eventsPersister.Save(); err != nil {
+		logger.Error("sauvegarde finale des événements impossible", "err", err)
 	}
 }

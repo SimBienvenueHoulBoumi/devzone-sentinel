@@ -11,6 +11,53 @@ sont en erreur**. L'interface utilisateur est une application Next.js dans le d�
 | `GET /api/links` | rôle `portail` ou `superadmin` | liens vers les services de la plateforme |
 | `GET /api/apps` | rôle `superadmin` | état en direct des applications, réparations et leur historique |
 | `GET /api/history?limit=` | rôle `superadmin` | historique des réparations |
+| `GET /api/metrics?metric=&scope=&name=&range=&step=` | rôle `superadmin` | séries CPU et mémoire (nœuds, namespaces, applications) |
+| `GET /api/events?limit=` | rôle `superadmin` | événements récents (saturations, pannes, réparations, sondes) |
+| `GET /api/events/stream` | rôle `superadmin` | flux SSE des événements, reprise par `Last-Event-ID` |
+| `POST /api/events` | jeton `EVENTS_TOKEN` (sondes) | publication d'un événement par une sonde ; 404 si `EVENTS_TOKEN` est vide |
+
+## Événements
+
+Sentinel garde les 1 000 derniers événements : débuts et fins de saturation d'un nœud (CPU ou mémoire au-dessus de
+`SATURATION_PERCENT` pendant `SATURATION_SAMPLES` mesures), applications en erreur ou rétablies, réparations et
+leur résultat. Les sondes de l'hôte publient aussi leurs alertes avec `POST /api/events`, authentifié par
+`EVENTS_TOKEN` (60 requêtes par minute au plus).
+
+Les événements suivent la même persistance que les métriques (`METRICS_DIR`). Détails, format et exemples :
+[docs/api.md](docs/api.md) et [docs/conception.md](docs/conception.md).
+
+## Réglages
+
+Variables d'environnement, toutes facultatives (valeur par défaut entre parenthèses) :
+
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `NOT_READY_AFTER` | `10m` | durée sans répliques prêtes avant qu'une application soit en erreur |
+| `REPAIR_AFTER` | `10m` | durée en erreur avant une réparation |
+| `REPAIR_MAX_PER_HOUR` | `3` | réparations maximum par application et par heure (`0` désactive) |
+| `DRY_RUN` | `false` | décide et journalise sans rien modifier |
+| `LISTEN_ADDR` | `:8080` | adresse d'écoute HTTP |
+| `GROUPS_HEADER` | `X-Auth-Request-Groups` | en-tête des groupes transmis par le SSO |
+| `METRICS_INTERVAL` | `30s` | cadence de collecte des métriques |
+| `METRICS_RETENTION` | `24h` | fenêtre gardée en mémoire pour les métriques |
+| `METRICS_DIR` | vide | répertoire des instantanés (métriques et événements) ; vide désactive la persistance |
+| `SATURATION_PERCENT` | `90` | seuil de saturation d'un nœud, en pourcentage de l'allouable (0 à 100) |
+| `SATURATION_SAMPLES` | `3` | mesures consécutives au-dessus du seuil avant l'événement de début |
+| `EVENTS_TOKEN` | vide | jeton des sondes pour `POST /api/events` ; vide désactive la route. Le fournir par un secret |
+
+## Métriques
+
+Sentinel collecte l'usage CPU et mémoire via l'API `metrics.k8s.io` (metrics-server), toutes les `METRICS_INTERVAL`
+(30 s par défaut). Les valeurs gardent 24 h (`METRICS_RETENTION`) en mémoire, en tampon circulaire par série.
+
+- Persistance : si `METRICS_DIR` est renseigné, un instantané JSON versionné est écrit dans ce répertoire toutes les
+  5 min et à l'arrêt, de façon atomique. Au démarrage, il est rechargé en écartant les points hors fenêtre.
+  Sans `METRICS_DIR`, les courbes repartent de zéro après un redémarrage.
+- Sans metrics-server, un seul avertissement est journalisé et l'API renvoie des séries vides.
+- Le format de l'API est indépendant du stockage : un backend Prometheus pourra être branché derrière la même route
+  sans changer le contrat.
+- RBAC requis : `get` et `list` sur `metrics.k8s.io` (ressources `nodes` et `pods`), en lecture seule. Ce dépôt ne
+  contient pas de manifestes RBAC ; ce droit est à ajouter dans le dépôt de déploiement.
 
 Conception complète : [docs/conception.md](docs/conception.md).
 

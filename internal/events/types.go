@@ -1,0 +1,76 @@
+package events
+
+import "time"
+
+// Source d'un événement émis par sentinel lui-même. Les sondes, elles, sont « probe:<nom> ».
+const SourceSentinel = "sentinel"
+
+// probePrefix préfixe la source d'un événement envoyé par une sonde.
+const probePrefix = "probe:"
+
+// Kind décrit ce qui s'est passé. Les valeurs sont un contrat : le frontend et les sondes s'y réfèrent.
+type Kind string
+
+const (
+	KindSaturationStart Kind = "saturation_start"
+	KindSaturationEnd   Kind = "saturation_end"
+	KindAppUnhealthy    Kind = "app_unhealthy"
+	KindAppRecovered    Kind = "app_recovered"
+	KindRepair          Kind = "repair"
+	KindInfo            Kind = "info"
+)
+
+// Severity classe la gravité d'un événement pour l'affichage.
+type Severity string
+
+const (
+	SeverityInfo     Severity = "info"
+	SeverityWarning  Severity = "warning"
+	SeverityCritical Severity = "critical"
+)
+
+// Event est un fait horodaté remonté au tableau de bord.
+// Subject désigne la cible (nœud, application) ; Message reste court et lisible par un humain.
+type Event struct {
+	ID       string    `json:"id"`
+	Time     time.Time `json:"time"`
+	Source   string    `json:"source"`
+	Kind     Kind      `json:"kind"`
+	Severity Severity  `json:"severity"`
+	Subject  string    `json:"subject"`
+	Message  string    `json:"message"`
+}
+
+// Publisher est le point d'entrée des producteurs (watch, repair, saturation).
+// Une interface permet aux tests de remplacer le bus par un faux qui enregistre les événements.
+type Publisher interface {
+	// Publish enregistre l'événement et renvoie la version stockée, avec son identifiant.
+	Publish(e Event) Event
+}
+
+// ProbeSource renvoie la source d'un événement envoyé par la sonde name.
+// Pourquoi une fonction : le préfixe ne doit être écrit qu'à un seul endroit.
+func ProbeSource(name string) string {
+	return probePrefix + name
+}
+
+// ValidKind indique si k fait partie des genres connus.
+// Pourquoi valider : une valeur inconnue casserait l'affichage côté frontend.
+func ValidKind(k Kind) bool {
+	switch k {
+	case KindSaturationStart, KindSaturationEnd, KindAppUnhealthy, KindAppRecovered, KindRepair, KindInfo:
+		return true
+	default:
+		return false
+	}
+}
+
+// ValidSeverity indique si s est une gravité connue.
+func ValidSeverity(s Severity) bool {
+	switch s {
+	case SeverityInfo, SeverityWarning, SeverityCritical:
+		return true
+	default:
+		return false
+	}
+}
