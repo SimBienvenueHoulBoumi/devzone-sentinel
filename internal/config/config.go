@@ -22,6 +22,12 @@ type Config struct {
 	ListenAddr string
 	// GroupsHeader is the HTTP header carrying auth middleware groups.
 	GroupsHeader string
+	// MetricsInterval is the period between two collections of node and pod usage.
+	MetricsInterval time.Duration
+	// MetricsRetention is the window kept in memory and in the snapshot.
+	MetricsRetention time.Duration
+	// MetricsDir is where the metrics snapshot is persisted; empty disables persistence.
+	MetricsDir string
 }
 
 // Load reads configuration from environment variables.
@@ -34,6 +40,8 @@ func Load() (Config, error) {
 		DryRun:           false,
 		ListenAddr:       ":8080",
 		GroupsHeader:     "X-Forwarded-Groups",
+		MetricsInterval:  30 * time.Second,
+		MetricsRetention: 24 * time.Hour,
 	}
 
 	var err error
@@ -57,6 +65,22 @@ func Load() (Config, error) {
 	}
 	if v := os.Getenv("GROUPS_HEADER"); v != "" {
 		cfg.GroupsHeader = v
+	}
+	if cfg.MetricsInterval, err = durationEnv("METRICS_INTERVAL", cfg.MetricsInterval); err != nil {
+		return Config{}, err
+	}
+	if cfg.MetricsInterval <= 0 {
+		return Config{}, fmt.Errorf("METRICS_INTERVAL must be > 0, got %s", cfg.MetricsInterval)
+	}
+	if cfg.MetricsRetention, err = durationEnv("METRICS_RETENTION", cfg.MetricsRetention); err != nil {
+		return Config{}, err
+	}
+	// La fenêtre doit contenir au moins une collecte, sinon la série est toujours vide.
+	if cfg.MetricsRetention < cfg.MetricsInterval {
+		return Config{}, fmt.Errorf("METRICS_RETENTION (%s) must be >= METRICS_INTERVAL (%s)", cfg.MetricsRetention, cfg.MetricsInterval)
+	}
+	if v := os.Getenv("METRICS_DIR"); v != "" {
+		cfg.MetricsDir = v
 	}
 
 	return cfg, nil

@@ -117,6 +117,44 @@ Réponse :
 
 Erreur 403 : `{"error":"forbidden"}`.
 
+### `GET /api/metrics`
+
+Retourne les séries d'usage CPU et mémoire collectées par sentinel (voir `docs/conception.md`, section « Métriques »).
+Exige le rôle `superadmin`, sinon 403.
+
+Paramètres de requête (tous validés, toute valeur invalide donne 400) :
+- `metric` (requis) : `cpu` ou `memory`.
+- `scope` (requis) : `node`, `namespace` ou `app`.
+- `name` (facultatif) : ne garder que la série portant ce nom. Pour `app`, le nom est `<namespace>/<application>`.
+- `range` (défaut `1h`, max `24h`) : fenêtre remontant depuis maintenant. Durée Go (`30m`, `6h`, `24h`) ; `d` n'est pas accepté.
+- `step` (défaut `30s`, min `30s`) : pas de rééchantillonnage. Chaque tranche alignée sur l'epoch prend la moyenne de ses points.
+
+Unité des valeurs :
+- `scope=node` : `percent`, pourcentage de l'allouable du nœud (CPU ou mémoire) ;
+- `scope=namespace` ou `scope=app` : `millicores` pour `cpu` (1000 = un cœur), `bytes` pour `memory`.
+
+Chaque point est un couple `[unix_secondes, valeur]`, dans l'ordre chronologique. Une série sans point dans la
+fenêtre est omise. Sans metrics-server, `series` est une liste vide (jamais d'erreur).
+
+Requête : `GET /api/metrics?metric=cpu&scope=node&range=1h&step=30s`
+
+Réponse :
+
+```json
+{
+  "metric": "cpu",
+  "unit": "percent",
+  "series": [
+    {
+      "labels": {"scope": "node", "name": "node-1"},
+      "points": [[1767229200, 41.5], [1767229230, 39.0]]
+    }
+  ]
+}
+```
+
+Erreurs : 403 `{"error":"forbidden"}` ; 400 `{"error":"bad_request"}` pour un paramètre invalide.
+
 ### Toute autre route
 
 Répond 404 JSON :
@@ -132,5 +170,6 @@ aucune page HTML ni aucun fichier statique par sentinel.
 
 | Code HTTP | Corps JSON | Signification |
 |-----------|------------|---------------|
+| 400 | `{"error":"bad_request"}` | paramètre de requête invalide (`/api/metrics`) |
 | 403 | `{"error":"forbidden"}` | droits insuffisants |
 | 404 | `{"error":"not_found"}` | route inconnue |
