@@ -184,6 +184,9 @@ func clearConfigEnv(t *testing.T) {
 		"METRICS_INTERVAL",
 		"METRICS_RETENTION",
 		"METRICS_DIR",
+		"SATURATION_PERCENT",
+		"SATURATION_SAMPLES",
+		"EVENTS_TOKEN",
 	} {
 		t.Setenv(k, "")
 	}

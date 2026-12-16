@@ -23,13 +23,20 @@ type MetricsQuerier interface {
 
 // Handler serves the JSON API.
 type Handler struct {
-	store        *watch.Store
-	history      *repair.History
-	links        links.LinkSource
-	metrics      MetricsQuerier
+	store   *watch.Store
+	history *repair.History
+	links   links.LinkSource
+	metrics MetricsQuerier
+	bus     EventsBus
+	// eventsToken est le jeton des sondes ; vide, POST /api/events répond 404.
+	eventsToken string
+	// probeLimit limite le débit de POST /api/events, toutes sondes confondues.
+	probeLimit   *tokenBucket
 	groupsHeader string
 	Now          func() time.Time
-	mux          *http.ServeMux
+	// Heartbeat est la période du battement de cœur du flux SSE ; injectable pour les tests.
+	Heartbeat time.Duration
+	mux       *http.ServeMux
 }
 
 // NewHandler crée le handler HTTP de l'API.
@@ -42,6 +49,8 @@ func NewHandler(store *watch.Store, history *repair.History, links links.LinkSou
 		links:        links,
 		groupsHeader: groupsHeader,
 		Now:          time.Now,
+		Heartbeat:    sseDefaultHeartbeat,
+		probeLimit:   newTokenBucket(probeRatePerMinute, time.Minute, time.Now),
 		mux:          http.NewServeMux(),
 	}
 	h.mux.HandleFunc("/healthz", h.handleHealthz)
@@ -50,6 +59,8 @@ func NewHandler(store *watch.Store, history *repair.History, links links.LinkSou
 	h.mux.HandleFunc("/api/apps", h.handleApps)
 	h.mux.HandleFunc("/api/history", h.handleHistory)
 	h.mux.HandleFunc("/api/metrics", h.handleMetrics)
+	h.mux.HandleFunc("/api/events", h.handleEvents)
+	h.mux.HandleFunc("/api/events/stream", h.handleEventsStream)
 	return h
 }
 
@@ -60,9 +71,17 @@ func (h *Handler) WithMetrics(m MetricsQuerier) *Handler {
 	return h
 }
 
+// WithEvents branche le bus d'événements et le jeton des sondes. Un jeton vide désactive POST /api/events.
+// Pourquoi un setter : même raison que WithMetrics.
+func (h *Handler) WithEvents(bus EventsBus, probeToken string) *Handler {
+	h.bus = bus
+	h.eventsToken = probeToken
+	return h
+}
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
-	case "/healthz", "/api/me", "/api/links", "/api/apps", "/api/history", "/api/metrics":
+	case "/healthz", "/api/me", "/api/links", "/api/apps", "/api/history", "/api/metrics", "/api/events", "/api/events/stream":
 		h.mux.ServeHTTP(w, r)
 	default:
 		writeError(w, http.StatusNotFound, "not_found")
