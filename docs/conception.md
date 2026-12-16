@@ -32,15 +32,34 @@ par tickets séparés.
 
 ## Portail
 
-- `/` : liens vers les services, découverts depuis les Ingress du cluster (annotations `devzone.sentinel/name`,
-  `devzone.sentinel/description`, `devzone.sentinel/group` ; même principe que la découverte de Homepage).
-- `/supervision` : tableau des applications (état, depuis quand, réparations), historique ; rafraîchi
-  automatiquement.
-- Accès : derrière Traefik et l'authentification de la plateforme (oauth2-proxy + Zitadel) ; `/` exige le rôle
-  `portail`, `/supervision` le rôle `superadmin` (middlewares SSO distincts posés sur deux routes). Le service fait aussi
-  confiance à l'en-tête de groupes transmis par le middleware, effacé à l'entrée (même règle que Nexus), pour
-  n'afficher que ce qui est permis.
-- Interface en HTML rendu côté serveur (`html/template`), sans dépendance front.
+L'interface utilisateur est une application Next.js dans le dépôt séparé `devzone-sentinel-web` (déploiement et
+image propres, phase 2). Sentinel ne sert aucune page HTML : il expose uniquement une API JSON.
+
+Routes de l'API (contrat dans `docs/api.md`) :
+
+| Route | Droits | Contenu |
+|---|---|---|
+| `GET /healthz` | public | `ok` |
+| `GET /api/me` | toujours autorisé | `{groups, canPortal, canSupervise}` |
+| `GET /api/links` | `portail` ou `superadmin` | liste des liens de services (découverts depuis les Ingress, annotations `devzone.sentinel/name`, `devzone.sentinel/description`, `devzone.sentinel/group`) |
+| `GET /api/apps` | `superadmin` | état des applications (état, depuis quand, réparations dans l'heure) |
+| `GET /api/history?limit=` | `superadmin` | historique des réparations (du plus récent au plus ancien, défaut 100, max 500) |
+
+Toute autre route (y compris `/`) retourne `404 {"error":"not_found"}`. Les réponses sont en JSON,
+`Content-Type: application/json`, dates en RFC 3339 UTC, champs en camelCase.
+
+L'accès s'appuie sur l'en-tête de groupes transmis par le middleware SSO (`GROUPS_HEADER`, effacé à l'entrée,
+même règle que Nexus) ; absent ou vide signifie aucun droit.
+
+## Code
+
+- Go, bibliothèque standard + client-go. Identifiants en anglais, commentaires en français (le pourquoi).
+- Paquets : `cmd/sentinel` (main), `internal/watch` (état), `internal/repair` (décisions, plafonds, exclusions),
+  `internal/api` (HTTP, API JSON), `internal/links` (découverte des liens Ingress), `internal/config` (réglages).
+- Tests Go : décisions de réparation (seuils, plafond, exclusions, dry-run) sur des objets construits en test ;
+  client-go `fake` pour le redémarrage ; `httptest` pour l'API et les droits d'accès.
+- Réglages par variables d'environnement (posées par les manifestes) : `NOT_READY_AFTER`, `REPAIR_AFTER`,
+  `REPAIR_MAX_PER_HOUR`, `DRY_RUN`, `LISTEN_ADDR`, `GROUPS_HEADER`.
 
 ## Sécurité
 
@@ -53,9 +72,10 @@ par tickets séparés.
 
 - Go, bibliothèque standard + client-go. Identifiants en anglais, commentaires en français (le pourquoi).
 - Paquets : `cmd/sentinel` (main), `internal/watch` (état), `internal/repair` (décisions, plafonds, exclusions),
-  `internal/portal` (HTTP, pages), `internal/config` (réglages).
+  `internal/links` (liens issus des Ingress), `internal/api` (API JSON uniquement, sans pages HTML),
+  `internal/config` (réglages).
 - Tests Go : décisions de réparation (seuils, plafond, exclusions, dry-run) sur des objets construits en test ;
-  client-go `fake` pour le redémarrage ; `httptest` pour les pages et les droits d'accès.
+  client-go `fake` pour le redémarrage ; `httptest` pour l'API (formes JSON et droits d'accès).
 - Réglages par variables d'environnement (posées par les manifestes) : `NOT_READY_AFTER`, `REPAIR_AFTER`,
   `REPAIR_MAX_PER_HOUR`, `DRY_RUN`, `LISTEN_ADDR`, `GROUPS_HEADER`.
 

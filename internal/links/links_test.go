@@ -1,4 +1,4 @@
-package portal
+package links
 
 import (
 	"testing"
