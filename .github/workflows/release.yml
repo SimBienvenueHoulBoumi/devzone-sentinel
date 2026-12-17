@@ -21,7 +21,7 @@ permissions: {}
 
 jobs:
   release:
-    uses: simdevWarden/repowarden/.github/workflows/release-auto.yml@47901eac7cb78d36a27cb1da621b1721cf2970a5 # v4.19.1
+    uses: simdevWarden/repowarden/.github/workflows/release-auto.yml@f62ec33c7e070cb7b2840e1aa8628b564e95945e # v4.19.2
     permissions: { contents: write, pull-requests: write, actions: write, checks: read, statuses: write, issues: read }
     with:
       mode: tag
@@ -32,7 +32,7 @@ jobs:
   tickets:
     needs: release
     if: needs.release.outputs.release_created == 'true' || needs.release.outputs.prerelease_created == 'true' || needs.release.outputs.delivered_without_version != ''
-    uses: simdevWarden/repowarden/.github/workflows/tickets.yml@47901eac7cb78d36a27cb1da621b1721cf2970a5 # v4.19.1
+    uses: simdevWarden/repowarden/.github/workflows/tickets.yml@f62ec33c7e070cb7b2840e1aa8628b564e95945e # v4.19.2
     permissions: { contents: write, issues: write, pull-requests: write, statuses: write }
     with:
       tag: ${{ needs.release.outputs.tag_name || needs.release.outputs.prerelease_tag }}
