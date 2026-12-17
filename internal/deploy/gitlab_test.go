@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	testToken   = "glpat-jeton-de-test"
+	testToken   = "jeton-factice-de-test-aaaa"
 	testProject = "devzone/apps"
 	testPath    = "apps/devzone-apps/shop-api/values.yaml"
 )

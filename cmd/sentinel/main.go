@@ -21,6 +21,7 @@ import (
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/metrics"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/repair"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/saturation"
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/settings"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/watch"
 )
 
@@ -82,25 +83,51 @@ func main() {
 		logger.Error("failed to create dynamic kubernetes client", "err", err)
 		os.Exit(1)
 	}
+	// Réglages : le magasin part des variables d'environnement ; la ConfigMap et le Secret les remplacent dès leur lecture.
+	// Le client GitLab lit URL, projet, branche et jeton à chaque écriture ; le mode de réparation suit le magasin à chaud.
+	settingsStore := settings.NewStore(settings.FromEnv(cfg))
+	settingsStore.OnChange(func(snap settings.Snapshot) { rep.SetDryRun(snap.Settings.DryRun()) })
+	gitlab := deploy.NewGitLab(cfg.DeployGitLabURL, cfg.DeployProject, cfg.DeployTokenFile).
+		WithConnection(func() deploy.Connection { return settings.GitLabConnection(settingsStore) })
+	settingsSvc := settings.NewService(client, dynClient, settings.Options{
+		Namespace:     ownNamespace,
+		ConfigMapName: os.Getenv("SETTINGS_CONFIGMAP"),
+		SecretName:    os.Getenv("SETTINGS_SECRET"),
+		// Hôtes admis pour gitops.url et registry.url ; vide, seuls les hôtes des valeurs d'environnement le sont.
+		AllowedHosts: settings.ParseHosts(os.Getenv("SETTINGS_ALLOWED_HOSTS")),
+	}, settingsStore, gitlab, bus, logger)
+
 	logger.Info("API de déploiement", "gitlab_configured", cfg.DeployGitLabURL != "" && cfg.DeployProject != "" && cfg.DeployTokenFile != "")
 	deployDeps := api.DeployDeps{
-		Git:     deploy.NewGitLab(cfg.DeployGitLabURL, cfg.DeployProject, cfg.DeployTokenFile),
-		Apps:    deploy.NewArgoReader(dynClient),
-		Cluster: deploy.NewClusterReader(cfg.ClusterName, client),
-		Options: deploy.Options{Registry: cfg.DeployRegistry, Namespaces: cfg.DeployNamespaces, Roles: cfg.DeployRoles},
-		Domain:  cfg.DeployDomain,
+		Git:            gitlab,
+		Apps:           deploy.NewArgoReader(dynClient),
+		Cluster:        deploy.NewClusterReader(cfg.ClusterName, client),
+		Options:        deploy.Options{Registry: cfg.DeployRegistry, Namespaces: cfg.DeployNamespaces, Roles: cfg.DeployRoles},
+		Domain:         cfg.DeployDomain,
+		RegistryPrefix: settingsSvc.RegistryPrefix,
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Liens du portail : Ingress, plus les IngressRoute Traefik si leur CRD est présent.
+	linkSources := []links.LinkSource{links.NewIngressLinkSource(watcher.IngressLister())}
+	if ok, err := links.IngressRouteAvailable(client.Discovery()); err != nil {
+		logger.Warn("découverte des IngressRoute impossible, source ignorée", "err", err)
+	} else if ok {
+		linkSources = append(linkSources, links.NewIngressRouteLinkSource(links.StartIngressRouteLister(ctx, dynClient)))
+	} else {
+		logger.Info("CRD IngressRoute absent, source ignorée")
 	}
 
 	// Le jeton des sondes n'est jamais journalisé : on indique seulement si la route est active.
 	logger.Info("POST /api/events", "enabled", cfg.EventsToken != "")
-	handler := api.NewHandler(store, history, links.NewIngressLinkSource(watcher.IngressLister()), cfg.GroupsHeader).
+	handler := api.NewHandler(store, history, links.NewMergedLinkSource(linkSources...), cfg.GroupsHeader).
 		WithMetrics(metricsStore).
 		WithEvents(bus, cfg.EventsToken).
-		WithDeploy(deployDeps)
+		WithDeploy(deployDeps).
+		WithSettings(settingsSvc)
 	srv := &http.Server{Addr: cfg.ListenAddr, Handler: handler}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 
 	transitions := watcher.Subscribe()
 	go collector.Run(ctx)
@@ -115,6 +142,8 @@ func main() {
 		}
 	}()
 	go rep.Run(ctx, transitions)
+	// Rechargement à chaud : ConfigMap et Secret sont suivis par des informers filtrés sur leur nom.
+	go settingsSvc.Run(ctx)
 
 	go func() {
 		logger.Info("starting http server", "addr", cfg.ListenAddr)

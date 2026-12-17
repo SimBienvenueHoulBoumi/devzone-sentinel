@@ -48,8 +48,11 @@ Sans groupe :
 
 ### `GET /api/links`
 
-Retourne la liste des liens de services découverts depuis les Ingress du cluster.
-Les liens viennent des Ingress annotées `gethomepage.dev/enabled: "true"`, avec `gethomepage.dev/name`, `gethomepage.dev/description`, `gethomepage.dev/group` et `gethomepage.dev/href` ; à défaut de `href` (ou si elle n'est pas une URL `https://` valide), l'URL est `https://<host>/`.
+Retourne la liste des liens de services découverts depuis les Ingress et les IngressRoute Traefik du cluster.
+Les liens viennent des Ingress et des IngressRoute (`traefik.io/v1alpha1`) annotées `gethomepage.dev/enabled: "true"`, avec `gethomepage.dev/name`, `gethomepage.dev/description`, `gethomepage.dev/group` et `gethomepage.dev/href` ; à défaut de `href` (ou si elle n'est pas une URL `https://` valide), l'URL est `https://<host>/`.
+Pour une IngressRoute, `<host>` est le premier hôte de `Host(`...`)` dans `spec.routes[0].match` ; une règle sans `Host(` n'est retenue que si elle porte un `href` https valide.
+Si le CRD `IngressRoute` n'existe pas dans le cluster, sa source est ignorée sans erreur.
+Les liens sont triés par groupe puis par nom ; deux liens de même URL ne sont listés qu'une fois (le premier selon ce tri est gardé).
 Exige le rôle `portail` ou `superadmin`, sinon 403.
 
 Réponse :
@@ -169,7 +172,7 @@ Chaque événement a la forme suivante :
 - `id` : identifiant croissant, utilisé par `Last-Event-ID` sur le flux ;
 - `time` : date RFC 3339 UTC, à la seconde ;
 - `source` : `sentinel` pour les événements internes, `probe:<nom>` pour ceux d'une sonde ;
-- `kind` : `saturation_start`, `saturation_end`, `app_unhealthy`, `app_recovered`, `repair`, `info` ou `deployment` (émis par la console, source `console`) ;
+- `kind` : `saturation_start`, `saturation_end`, `app_unhealthy`, `app_recovered`, `repair`, `info`, `deployment` ou `settings` (émis par la console, source `console`) ;
 - `severity` : `info`, `warning` ou `critical` ;
 - `subject` : cible de l'événement (nœud, ou `namespace/application`) ;
 - `message` : texte lisible.
@@ -427,6 +430,120 @@ curl -X DELETE -H 'X-Auth-Request-Groups: superadmin' -H 'X-Auth-Request-User: a
 ```
 
 Limite : `POST` et `DELETE` partagent **10 écritures par minute**, au-delà 429.
+
+### Réglages : `/api/settings`
+
+Réglages modifiables depuis la console : dépôt GitOps, registre, mode de réparation et jeton GitLab.
+Toutes les routes exigent le rôle `superadmin`, sinon 403.
+
+Les réglages non secrets sont stockés dans la ConfigMap `SETTINGS_CONFIGMAP` (défaut `sentinel-settings`), le jeton
+dans le Secret `SETTINGS_SECRET` (défaut `sentinel-secrets`, clé `gitlab-token`). Les deux objets sont nommés :
+sentinel ne lit et n'écrit que ceux-là, dans son namespace (`POD_NAMESPACE`). Les variables `DEPLOY_*` et `DRY_RUN`
+ne servent que de valeurs initiales, tant qu'une clé n'est pas présente dans la ConfigMap.
+
+Variable `SETTINGS_ALLOWED_HOSTS` : liste d'hôtes (séparés par des virgules) admis pour `gitops.url` et `registry.url`.
+Vide, seuls les hôtes des valeurs initiales le sont. Elle est fournie par Ansible.
+
+Aucun client HTTP sortant de sentinel (GitLab, Harbor) ne suit de redirection : une réponse 3xx est traitée comme un échec.
+
+Les écritures utilisent le `resourceVersion` lu : une modification concurrente donne 409, jamais un écrasement silencieux.
+Les modifications sont prises en compte à chaud, sans redémarrage : le mode de réparation bascule immédiatement,
+et l'API de déploiement utilise le dépôt, le registre et le jeton à jour.
+
+Clés de la ConfigMap (contrat avec l'infrastructure) :
+
+| Clé | Valeur |
+|-----|--------|
+| `gitops.url` | URL `https://` de GitLab, sans chemin (ex. `https://gitlab.devzone.internal`) |
+| `gitops.project` | projet des déploiements, au format `groupe/projet` |
+| `gitops.branch` | branche Git (`main`) |
+| `registry.url` | URL `https://` de Harbor, sans chemin |
+| `registry.project` | projet Harbor des applications |
+| `repair.mode` | `dry-run` (aucune mutation) ou `active` |
+
+Le préfixe d'image accepté par `POST /api/deployments` devient `<hôte de registry.url>/<registry.project>/`.
+
+#### `GET /api/settings`
+
+Réponse (200) :
+
+```json
+{
+  "gitops": {"url": "https://gitlab.devzone.internal", "branch": "main", "project": "plateforme/deploiements"},
+  "registry": {"url": "https://harbor.devzone.internal", "project": "apps"},
+  "repair": {"mode": "dry-run"},
+  "secrets": {"gitlabToken": {"present": true, "expiresAt": "2027-03-01T00:00:00Z"}}
+}
+```
+
+La valeur du jeton n'est **jamais** renvoyée : seulement sa présence et sa date d'expiration (`null` si inconnue).
+
+#### `PUT /api/settings`
+
+Mise à jour partielle : seuls les champs fournis sont modifiés. Corps :
+
+```json
+{"gitops": {"branch": "release"}, "repair": {"mode": "active"}}
+```
+
+- **200** : même forme que `GET /api/settings`, avec les valeurs après écriture ;
+- **422** : validation en échec, avec le détail de chaque champ (aucune écriture) :
+
+```json
+{
+  "error": "validation",
+  "fields": [
+    {"field": "repair.mode", "message": "mode attendu : dry-run ou active"}
+  ]
+}
+```
+
+- **409** `{"error":"conflict"}` : la ConfigMap a changé entre la lecture et l'écriture ; relire puis réessayer ;
+- **400** `{"error":"bad_request"}` : JSON invalide ou champ inconnu ;
+- **503** `{"error":"unavailable"}` : la ConfigMap est absente (elle est créée par l'infrastructure, jamais par sentinel).
+
+Chaque modification publie un événement `settings` (source `console`) qui nomme les champs modifiés et l'auteur, jamais une valeur.
+
+**Hôtes admis.** `gitops.url` et `registry.url` ne peuvent viser que les hôtes admis : la liste `SETTINGS_ALLOWED_HOSTS` (noms séparés par des virgules, fournie par Ansible). Si elle est vide, seuls les hôtes des valeurs d'environnement initiales (`DEPLOY_GITLAB_URL`, `DEPLOY_REGISTRY`) sont admis. Un hôte hors liste donne un **422** sur le champ concerné, avec le message `Hôte non autorisé` (aucune écriture).
+
+**Changement d'hôte du dépôt.** Si la mise à jour change l'hôte de `gitops.url` (comparaison insensible à la casse ; un changement de chemin, de projet ou de branche sur le même hôte ne compte pas), le jeton GitLab est **effacé** avant l'écriture de la ConfigMap : il est vidé dans le Secret, et son hôte d'enregistrement est retiré. La réponse 200 indique alors `"secrets":{"gitlabToken":{"present":false,"expiresAt":null}}`. L'événement `settings` signale « jeton GitLab effacé (hôte modifié) », sans valeur. Le jeton doit être saisi à nouveau via `PUT /api/settings/secrets/gitlab-token`.
+
+#### `PUT /api/settings/secrets/gitlab-token`
+
+Écrit le jeton GitLab dans le Secret. Corps : `{"value": "<jeton>"}`. Le jeton fait 20 à 255 caractères, sans espace.
+
+Le jeton est enregistré **avec l'hôte de `gitops.url` en vigueur au moment de la saisie** (clé `gitlab-token-host` du Secret). Il n'est utilisé que vers cet hôte :
+
+- si l'hôte de la connexion GitLab diffère de celui d'enregistrement, **aucune requête** ne part, et le statut `gitops` indique `Jeton à saisir à nouveau` ;
+- un jeton sans hôte enregistré (Secret antérieur à cette règle) est traité de la même façon : il doit être saisi à nouveau ;
+- le jeton de fichier (`DEPLOY_TOKEN_FILE`) n'est utilisé en repli que si l'hôte de la connexion est celui de `DEPLOY_GITLAB_URL`. Sinon il n'est pas envoyé, et la même erreur est signalée.
+
+- **200** : `{"present": true, "expiresAt": "2027-03-01T00:00:00Z"}`. La date est lue auprès de GitLab
+  (`personal_access_tokens/self`) ; `null` si GitLab ne la donne pas, par exemple avec un jeton de projet ;
+- **422** : `{"error":"validation","fields":[{"field":"value","message":"…"}]}`. Le message ne reprend jamais la valeur ;
+- **409** et **503** : comme pour `PUT /api/settings`.
+
+Le jeton n'apparaît ni dans la réponse, ni dans les journaux, ni dans les événements.
+
+#### `GET /api/settings/status`
+
+Vérifie l'état réel de chaque dépendance, en parallèle, avec un délai de 5 s par contrôle. Chaque résultat est `{"ok": bool, "message": "…"}`.
+
+```json
+{
+  "cluster":  {"ok": true,  "message": "API Kubernetes joignable"},
+  "gitops":   {"ok": true,  "message": "dépôt joignable, branche « main » trouvée"},
+  "registry": {"ok": false, "message": "registre Harbor injoignable"},
+  "argocd":   {"ok": true,  "message": "ApplicationSet « applications » présente"}
+}
+```
+
+- `cluster` : l'API Kubernetes répond ;
+- `gitops` : le dépôt répond avec le jeton, et la branche existe ; `Jeton à saisir à nouveau` si le jeton n'est pas autorisé vers cet hôte (aucun appel envoyé) ;
+- `registry` : Harbor répond sur `/api/v2.0/ping` ;
+- `argocd` : l'ApplicationSet `applications` existe dans le namespace du pod.
+
+Les messages sont destinés à l'utilisateur ; les détails techniques restent dans les journaux.
 
 ### Toute autre route
 

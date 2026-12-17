@@ -3,6 +3,7 @@ package repair
 import (
 	"context"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/config"
@@ -28,6 +29,19 @@ type Repairer struct {
 	log          *slog.Logger
 	// events reçoit chaque action avec son résultat ; nil désactive la publication.
 	events events.Publisher
+	// dryRun est lu à chaque décision : il peut basculer à chaud (réglage repair.mode).
+	dryRun atomic.Bool
+}
+
+// SetDryRun bascule le mode prudent à chaud : la décision suivante en tient compte, sans redémarrage.
+// Pourquoi atomique : le rechargement des réglages et la boucle de réparation tournent dans des goroutines distinctes.
+func (r *Repairer) SetDryRun(dryRun bool) {
+	r.dryRun.Store(dryRun)
+}
+
+// DryRun indique si le mode prudent est actif (aucune mutation du cluster).
+func (r *Repairer) DryRun() bool {
+	return r.dryRun.Load()
 }
 
 // WithEvents branche le bus d'événements pour publier les actions et leurs résultats.
@@ -54,7 +68,7 @@ func (r *Repairer) publish(key watch.AppKey, sev events.Severity, msg string) {
 
 // NewRepairer creates a Repairer.
 func NewRepairer(store *watch.Store, history *History, restarter Restarter, recorder EventRecorder, cfg config.Config, ownNamespace string) *Repairer {
-	return &Repairer{
+	r := &Repairer{
 		store:        store,
 		history:      history,
 		restarter:    restarter,
@@ -65,6 +79,8 @@ func NewRepairer(store *watch.Store, history *History, restarter Restarter, reco
 		interval:     time.Minute,
 		log:          slog.Default(),
 	}
+	r.dryRun.Store(cfg.DryRun)
+	return r
 }
 
 // Run consumes state transitions and periodically rechecks all apps.
@@ -107,7 +123,7 @@ func (r *Repairer) handle(ctx context.Context, s watch.AppState) {
 		}
 		r.publish(s.Key, events.SeverityWarning, "réparation abandonnée : quota atteint ("+d.Reason+")")
 	case ActionRestart:
-		if r.cfg.DryRun {
+		if r.dryRun.Load() {
 			r.history.Add(Entry{Time: now, Key: s.Key, Action: ActionRestart, Reason: d.Reason, Result: "dry-run", DryRun: true})
 			r.log.Info("dry-run: would restart app", "kind", s.Key.Kind, "namespace", s.Key.Namespace, "name", s.Key.Name, "reason", d.Reason)
 			r.publish(s.Key, events.SeverityInfo, "dry-run : redémarrage simulé ("+d.Reason+")")
