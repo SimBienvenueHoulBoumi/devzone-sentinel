@@ -61,10 +61,12 @@ func (h *Handler) WithDeploy(d DeployDeps) *Handler {
 	return h
 }
 
-// handleClusters renvoie la liste des clusters connus (aujourd'hui, le cluster courant). Réservé au superadmin.
-// Pourquoi une liste : le frontend prépare les clusters distants de l'agent sans changer de contrat.
+// handleClusters renvoie la liste des clusters : le cluster courant (superadmin seulement, comme avant) suivi des
+// clusters enregistrés et de leur état (portail ou superadmin).
+// Pourquoi la forme inchangée en tête : les clients existants lisent toujours le cluster courant en premier.
 func (h *Handler) handleClusters(w http.ResponseWriter, r *http.Request) {
-	if !h.groups(r)["superadmin"] {
+	groups := h.groups(r)
+	if !hasAny(groups, "portail", "superadmin") {
 		writeError(w, http.StatusForbidden, "forbidden")
 		return
 	}
@@ -73,17 +75,33 @@ func (h *Handler) handleClusters(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
 		return
 	}
-	if h.deploy.Cluster == nil {
-		writeError(w, http.StatusServiceUnavailable, "unavailable")
-		return
+	out := []any{}
+	// Le cluster courant reste réservé au superadmin : le portail ne voit que les clusters enregistrés.
+	if groups["superadmin"] {
+		if h.deploy.Cluster == nil {
+			writeError(w, http.StatusServiceUnavailable, "unavailable")
+			return
+		}
+		info, err := h.deploy.Cluster.Info(r.Context())
+		if err != nil {
+			slog.Warn("lecture du cluster impossible", "err", err)
+			writeError(w, http.StatusServiceUnavailable, "unavailable")
+			return
+		}
+		out = append(out, info)
 	}
-	info, err := h.deploy.Cluster.Info(r.Context())
-	if err != nil {
-		slog.Warn("lecture du cluster impossible", "err", err)
-		writeError(w, http.StatusServiceUnavailable, "unavailable")
-		return
+	if h.registry != nil {
+		registered, err := h.registry.List(r.Context())
+		if err != nil {
+			slog.Warn("lecture du registre des clusters impossible", "err", err)
+			writeError(w, http.StatusServiceUnavailable, "unavailable")
+			return
+		}
+		for _, c := range registered {
+			out = append(out, c)
+		}
 	}
-	writeJSON(w, http.StatusOK, []deploy.ClusterInfo{info})
+	writeJSON(w, http.StatusOK, out)
 }
 
 // handleDeployments route /api/deployments : GET liste, POST déploie.

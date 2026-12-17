@@ -14,6 +14,7 @@ import (
 	"k8s.io/client-go/rest"
 
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/api"
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/clusters"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/config"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/deploy"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/events"
@@ -97,6 +98,13 @@ func main() {
 		AllowedHosts: settings.ParseHosts(os.Getenv("SETTINGS_ALLOWED_HOSTS")),
 	}, settingsStore, gitlab, bus, logger)
 
+	// Registre des clusters : la ConfigMap est lue et écrite dans le namespace du pod, jamais créée.
+	// PLATFORM_URL figure dans la commande d'installation donnée à l'utilisateur.
+	clusterStore := clusters.NewStore(client, ownNamespace, os.Getenv("CLUSTERS_CONFIGMAP"), logger)
+	clusterRegistry := clusters.NewRegistry(clusterStore, bus, logger, time.Now)
+	platformURL := os.Getenv("PLATFORM_URL")
+	logger.Info("registre des clusters", "configmap", os.Getenv("CLUSTERS_CONFIGMAP"), "platform_configured", platformURL != "")
+
 	logger.Info("API de déploiement", "gitlab_configured", cfg.DeployGitLabURL != "" && cfg.DeployProject != "" && cfg.DeployTokenFile != "")
 	deployDeps := api.DeployDeps{
 		Git:            gitlab,
@@ -126,7 +134,8 @@ func main() {
 		WithMetrics(metricsStore).
 		WithEvents(bus, cfg.EventsToken).
 		WithDeploy(deployDeps).
-		WithSettings(settingsSvc)
+		WithSettings(settingsSvc).
+		WithClusters(clusterRegistry, platformURL)
 	srv := &http.Server{Addr: cfg.ListenAddr, Handler: handler}
 
 	transitions := watcher.Subscribe()
@@ -144,6 +153,8 @@ func main() {
 	go rep.Run(ctx, transitions)
 	// Rechargement à chaud : ConfigMap et Secret sont suivis par des informers filtrés sur leur nom.
 	go settingsSvc.Run(ctx)
+	// Balayage des agents : publie l'injoignabilité des clusters qui ne donnent plus signe de vie.
+	go clusterRegistry.Run(ctx)
 
 	go func() {
 		logger.Info("starting http server", "addr", cfg.ListenAddr)

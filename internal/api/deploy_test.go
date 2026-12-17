@@ -112,7 +112,6 @@ func TestDeployRoutesRequireSuperadmin(t *testing.T) {
 	cases := []struct {
 		method, path, body string
 	}{
-		{http.MethodGet, "/api/clusters", ""},
 		{http.MethodGet, "/api/deployments", ""},
 		{http.MethodPost, "/api/deployments", validDeployBody},
 		{http.MethodDelete, "/api/deployments/devzone-apps/shop-api", ""},
