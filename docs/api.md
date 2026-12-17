@@ -48,8 +48,11 @@ Sans groupe :
 
 ### `GET /api/links`
 
-Retourne la liste des liens de services découverts depuis les Ingress du cluster.
-Les liens viennent des Ingress annotées `gethomepage.dev/enabled: "true"`, avec `gethomepage.dev/name`, `gethomepage.dev/description`, `gethomepage.dev/group` et `gethomepage.dev/href` ; à défaut de `href` (ou si elle n'est pas une URL `https://` valide), l'URL est `https://<host>/`.
+Retourne la liste des liens de services découverts depuis les Ingress et les IngressRoute Traefik du cluster.
+Les liens viennent des Ingress et des IngressRoute (`traefik.io/v1alpha1`) annotées `gethomepage.dev/enabled: "true"`, avec `gethomepage.dev/name`, `gethomepage.dev/description`, `gethomepage.dev/group` et `gethomepage.dev/href` ; à défaut de `href` (ou si elle n'est pas une URL `https://` valide), l'URL est `https://<host>/`.
+Pour une IngressRoute, `<host>` est le premier hôte de `Host(`...`)` dans `spec.routes[0].match` ; une règle sans `Host(` n'est retenue que si elle porte un `href` https valide.
+Si le CRD `IngressRoute` n'existe pas dans le cluster, sa source est ignorée sans erreur.
+Les liens sont triés par groupe puis par nom ; deux liens de même URL ne sont listés qu'une fois (le premier selon ce tri est gardé).
 Exige le rôle `portail` ou `superadmin`, sinon 403.
 
 Réponse :

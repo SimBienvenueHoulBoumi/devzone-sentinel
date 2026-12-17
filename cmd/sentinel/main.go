@@ -91,16 +91,26 @@ func main() {
 		Domain:  cfg.DeployDomain,
 	}
 
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Liens du portail : Ingress, plus les IngressRoute Traefik si leur CRD est présent.
+	linkSources := []links.LinkSource{links.NewIngressLinkSource(watcher.IngressLister())}
+	if ok, err := links.IngressRouteAvailable(client.Discovery()); err != nil {
+		logger.Warn("découverte des IngressRoute impossible, source ignorée", "err", err)
+	} else if ok {
+		linkSources = append(linkSources, links.NewIngressRouteLinkSource(links.StartIngressRouteLister(ctx, dynClient)))
+	} else {
+		logger.Info("CRD IngressRoute absent, source ignorée")
+	}
+
 	// Le jeton des sondes n'est jamais journalisé : on indique seulement si la route est active.
 	logger.Info("POST /api/events", "enabled", cfg.EventsToken != "")
-	handler := api.NewHandler(store, history, links.NewIngressLinkSource(watcher.IngressLister()), cfg.GroupsHeader).
+	handler := api.NewHandler(store, history, links.NewMergedLinkSource(linkSources...), cfg.GroupsHeader).
 		WithMetrics(metricsStore).
 		WithEvents(bus, cfg.EventsToken).
 		WithDeploy(deployDeps)
 	srv := &http.Server{Addr: cfg.ListenAddr, Handler: handler}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 
 	transitions := watcher.Subscribe()
 	go collector.Run(ctx)
