@@ -400,10 +400,10 @@ func TestStatusFailures(t *testing.T) {
 	if st.GitOps.OK || st.GitOps.Message != "branche « release » introuvable dans le dépôt" {
 		t.Fatalf("gitops = %+v", st.GitOps)
 	}
-	if st.Registry.OK || st.Registry.Message != "registre Harbor injoignable" {
+	if st.Registry.OK || st.Registry.Message != "Service injoignable." {
 		t.Fatalf("registry = %+v", st.Registry)
 	}
-	if st.ArgoCD.OK || st.ArgoCD.Message != "ApplicationSet « applications » introuvable" {
+	if st.ArgoCD.OK || st.ArgoCD.Message != msgArgoAbsent {
 		t.Fatalf("argocd = %+v", st.ArgoCD)
 	}
 	if !st.Cluster.OK {

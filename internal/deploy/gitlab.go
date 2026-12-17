@@ -27,6 +27,36 @@ var (
 	ErrTokenMismatch = fmt.Errorf("%w (jeton à saisir à nouveau)", ErrUnavailable)
 )
 
+// StatusError porte le statut HTTP d'une réponse GitLab en échec. Pourquoi un type : l'appelant le lit par errors.As, sans comparer de texte.
+type StatusError struct {
+	Code int
+}
+
+// Error garde le texte historique : le détail ne sort que dans les journaux.
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("%v (statut %d)", ErrGitLab, e.Code)
+}
+
+// Unwrap rattache l'erreur à ErrGitLab, pour que errors.Is continue de la reconnaître.
+func (e *StatusError) Unwrap() error {
+	return ErrGitLab
+}
+
+// transportError garde la cause réseau (DNS, TLS, délai) sous un message inchangé.
+type transportError struct {
+	cause error
+}
+
+// Error renvoie le message historique « échec de l'appel GitLab (transport) ».
+func (e *transportError) Error() string {
+	return fmt.Sprintf("%v (transport)", ErrGitLab)
+}
+
+// Unwrap expose ErrGitLab et la cause réseau d'origine.
+func (e *transportError) Unwrap() []error {
+	return []error{ErrGitLab, e.cause}
+}
+
 const (
 	// gitlabTimeout borne chaque appel à GitLab.
 	gitlabTimeout = 10 * time.Second
@@ -192,7 +222,7 @@ func (g *GitLab) ProbeBranch(ctx context.Context) error {
 	case http.StatusNotFound:
 		return ErrNotFound
 	default:
-		return fmt.Errorf("%w (statut %d)", ErrGitLab, resp.StatusCode)
+		return &StatusError{Code: resp.StatusCode}
 	}
 }
 
@@ -332,7 +362,7 @@ func (g *GitLab) do(ctx context.Context, method, endpoint, token string, body io
 	}
 	resp, err := g.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("%w (transport)", ErrGitLab)
+		return nil, &transportError{cause: err}
 	}
 	return resp, nil
 }
