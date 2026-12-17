@@ -8,6 +8,9 @@ const SourceSentinel = "sentinel"
 // SourceConsole identifie les événements émis par la console lors d'un déploiement ou d'une suppression.
 const SourceConsole = "console"
 
+// SourceAgent identifie les événements émis à partir de la liaison d'un agent de cluster (connexion, injoignabilité).
+const SourceAgent = "agent"
+
 // probePrefix préfixe la source d'un événement envoyé par une sonde.
 const probePrefix = "probe:"
 
@@ -27,6 +30,9 @@ const (
 	// KindSettings est émis par la console à chaque modification de réglage (champ modifié et auteur, jamais une valeur de secret).
 	// Comme KindDeployment, il n'est pas accepté par POST /api/events.
 	KindSettings Kind = "settings"
+	// KindCluster couvre le registre des clusters : enregistrement, connexion et injoignabilité d'un agent.
+	// Comme KindDeployment et KindSettings, il n'est pas accepté par POST /api/events.
+	KindCluster Kind = "cluster"
 )
 
 // Severity classe la gravité d'un événement pour l'affichage.

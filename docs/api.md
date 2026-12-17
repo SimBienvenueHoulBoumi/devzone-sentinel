@@ -172,7 +172,7 @@ Chaque événement a la forme suivante :
 - `id` : identifiant croissant, utilisé par `Last-Event-ID` sur le flux ;
 - `time` : date RFC 3339 UTC, à la seconde ;
 - `source` : `sentinel` pour les événements internes, `probe:<nom>` pour ceux d'une sonde ;
-- `kind` : `saturation_start`, `saturation_end`, `app_unhealthy`, `app_recovered`, `repair`, `info`, `deployment` ou `settings` (émis par la console, source `console`) ;
+- `kind` : `saturation_start`, `saturation_end`, `app_unhealthy`, `app_recovered`, `repair`, `info`, `deployment` ou `settings` (émis par la console, source `console`), `cluster` (registre des clusters : enregistrement en source `console`, connexion, enregistrement effectif et injoignabilité en source `agent`) ;
 - `severity` : `info`, `warning` ou `critical` ;
 - `subject` : cible de l'événement (nœud, ou `namespace/application`) ;
 - `message` : texte lisible.
@@ -289,8 +289,12 @@ autre que GET ou POST) ; 413 ; 429.
 
 ### `GET /api/clusters`
 
-Retourne les clusters connus de la console : aujourd'hui, le cluster courant, nommé par `CLUSTER_NAME`.
-Exige le rôle `superadmin`, sinon 403. La réponse est une liste pour préparer les clusters distants de l'agent.
+Retourne la liste des clusters, dans cet ordre :
+
+1. le cluster courant, nommé par `CLUSTER_NAME`, en premier et **réservé au superadmin** : un portail ne le voit pas ;
+2. les clusters enregistrés par l'agent (voir `POST /api/clusters/registrations`), ouverts au rôle `portail` ou `superadmin`.
+
+Un appelant sans l'un de ces rôles reçoit 403. Le cluster courant garde la forme qu'il avait avant le registre.
 
 Réponse :
 
@@ -303,13 +307,106 @@ Réponse :
     "nodes": [
       {"name": "node-1", "ready": true, "cpu": "3", "memory": "7907Mi"}
     ]
+  },
+  {
+    "id": "7b2d9ff88844b6bd9e05d02a",
+    "name": "lab-1",
+    "environment": "dev",
+    "status": "connected",
+    "lastSeen": "2026-12-17T10:00:30Z",
+    "kubeVersion": "v1.31.0",
+    "nodes": [
+      {"name": "node-1", "ready": true}
+    ]
   }
 ]
 ```
 
-- `cpu` et `memory` : capacité allouable du nœud, au format Kubernetes.
+- Entrée d'un cluster enregistré : `status` vaut `pending` (aucun message de vie reçu), `connected` (un message de vie a moins de 45 s) ou `unreachable` (sinon) ; `lastSeen` est `null` tant qu'aucun message de vie n'a été reçu.
+- `cpu` et `memory` : capacité allouable du nœud, au format Kubernetes (cluster courant seulement).
+- Aucun jeton ni empreinte n'est jamais renvoyé.
 
-Erreurs : 403 `{"error":"forbidden"}` ; 503 `{"error":"unavailable"}` si l'API Kubernetes ne répond pas.
+Erreurs : 403 `{"error":"forbidden"}` ; 503 `{"error":"unavailable"}` si l'API Kubernetes (cluster courant) ou la ConfigMap du registre ne répond pas.
+
+### `POST /api/clusters/registrations`
+
+Crée un enregistrement de cluster et renvoie son **jeton d'enregistrement**. Réservé au superadmin.
+
+Requête :
+
+```json
+{"name": "lab-1", "environment": "dev"}
+```
+
+- `name` : minuscules, chiffres, `-` ou `_`, 63 caractères au plus ; `environment` : `dev`, `recette` ou `prod`.
+
+Réponse 201 :
+
+```json
+{
+  "registrationId": "f9a3768d0367175f9d5ff11c",
+  "token": "q3V0...base64url...",
+  "expiresAt": "2026-12-17T11:00:00Z",
+  "command": "devzonectl agent install --platform https://devzone.internal --token q3V0..."
+}
+```
+
+- `token` fait 32 octets aléatoires encodés en base64url. Il n'est **montré qu'une seule fois** : sentinel ne stocke que son empreinte SHA-256, dans la ConfigMap du registre (`CLUSTERS_CONFIGMAP`, défaut `sentinel-clusters`).
+- Il est valable **1 heure** et n'est utilisable **qu'une seule fois**, par `POST /api/agents/register`.
+- `command` est la commande d'installation prête à copier. Elle utilise `PLATFORM_URL`.
+
+Erreurs : 400 `{"error":"bad_request"}` (nom ou environnement hors règle) ; 403 ; 405 ; 409 `{"error":"conflict"}` si la ConfigMap a changé pendant l'écriture ; 503 `{"error":"unavailable"}` si `PLATFORM_URL` n'est pas configuré ou si la ConfigMap du registre est absente.
+
+### `POST /api/agents/register`
+
+Échange un jeton d'enregistrement contre l'identité du cluster. **Sans SSO** : le jeton fait foi. Limité à 30 requêtes par minute et par adresse (`/api/agents/*`).
+
+Requête (envoyée par l'agent au démarrage) :
+
+```json
+{
+  "token": "q3V0...",
+  "kubeVersion": "v1.31.0",
+  "agentVersion": "0.1.0",
+  "nodes": [{"name": "node-1", "ready": true}]
+}
+```
+
+Réponse 201 :
+
+```json
+{"clusterId": "7b2d9ff88844b6bd9e05d02a", "agentToken": "..."}
+```
+
+- `agentToken` est le jeton d'identité propre au cluster : 32 octets, stocké haché, renouvelable. Il n'est renvoyé qu'ici ; l'agent le range dans son propre Secret.
+- Le jeton d'enregistrement est consommé dès l'échange réussi.
+
+Erreurs : 401 `{"error":"unauthorized"}`, **sans détail**, pour un jeton inconnu, expiré ou déjà utilisé ; 400 si les données rapportées sont hors bornes (plus de 500 nœuds, champs de plus de 253 caractères) ; 405 ; 409 si la ConfigMap a changé pendant l'écriture (le jeton n'est pas consommé, l'agent peut réessayer) ; 429 `{"error":"rate_limited"}` ; 503.
+
+### `GET /api/agents/connect`
+
+Liaison WebSocket de l'agent, maintenue en permanence. **Sans SSO**, authentifiée par `Authorization: Bearer <agentToken>`. Limitée comme `POST /api/agents/register`.
+
+- Jeton absent ou inconnu : 401 `{"error":"unauthorized"}` avant la mise à niveau.
+- Chaque message de vie est un texte JSON, envoyé toutes les 15 s environ :
+
+```json
+{"type": "heartbeat", "kubeVersion": "v1.31.0", "agentVersion": "0.1.0", "nodes": [{"name": "node-1", "ready": true}]}
+```
+
+- Un message dont le `type` n'est pas `heartbeat`, ou mal formé, ferme la liaison (code WebSocket 1008).
+- Sans message pendant 45 s, la liaison est fermée et le cluster devient `unreachable`.
+- Un événement `cluster` est publié à la première connexion, puis à chaque passage à l'état injoignable.
+
+### `GET /api/setup`
+
+Indique si l'installation a au moins un cluster connecté. Portail ou superadmin ; 403 sinon.
+
+```json
+{"clusterConnected": true}
+```
+
+Vrai dès qu'au moins un cluster est « connecté » au sens de `GET /api/clusters`. Les états (connexions, derniers messages de vie) sont en mémoire : ils repartent de zéro au redémarrage de sentinel, les agents se reconnectent.
 
 ### `GET /api/deployments`
 
@@ -567,6 +664,6 @@ aucune page HTML ni aucun fichier statique par sentinel.
 | 422 | `{"error":"validation","fields":[…]}` | demande de déploiement invalide (`POST /api/deployments`, `DELETE` hors cible) |
 | 405 | `{"error":"method_not_allowed"}` | méthode non prise en charge (`/api/events`) |
 | 413 | `{"error":"payload_too_large"}` | corps de sonde au-delà de 4 Kio |
-| 429 | `{"error":"rate_limited"}` | plus de 60 requêtes de sondes par minute |
+| 429 | `{"error":"rate_limited"}` | plus de 60 requêtes de sondes par minute ; plus de 30 requêtes par minute et par adresse sur `/api/agents/*` |
 | 502 | `{"error":"upstream_error"}` | échec de GitLab lors d'une écriture de déploiement |
 | 503 | `{"error":"unavailable"}` | flux d'événements sans bus branché ; cluster ou Argo CD injoignable ; jeton GitLab absent (écritures de déploiement) |
