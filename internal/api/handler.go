@@ -13,6 +13,7 @@ import (
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/links"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/metrics"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/repair"
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/settings"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/watch"
 )
 
@@ -35,7 +36,9 @@ type Handler struct {
 	// deploy regroupe les dépendances de l'API de déploiement ; vide, ses routes répondent 503.
 	deploy DeployDeps
 	// deployLimit limite les écritures de déploiement (POST et DELETE), toutes confondues.
-	deployLimit  *tokenBucket
+	deployLimit *tokenBucket
+	// settingsSvc porte les réglages (GET/PUT /api/settings) ; nil, ces routes répondent 503.
+	settingsSvc  *settings.Service
 	groupsHeader string
 	Now          func() time.Time
 	// Heartbeat est la période du battement de cœur du flux SSE ; injectable pour les tests.
@@ -70,6 +73,9 @@ func NewHandler(store *watch.Store, history *repair.History, links links.LinkSou
 	h.mux.HandleFunc("/api/deployments", h.handleDeployments)
 	// Motif de sous-arbre : /api/deployments/{namespace}/{name} est découpé par handleDeploymentItem.
 	h.mux.HandleFunc("/api/deployments/", h.handleDeploymentItem)
+	h.mux.HandleFunc("/api/settings", h.handleSettings)
+	h.mux.HandleFunc("/api/settings/status", h.handleSettingsStatus)
+	h.mux.HandleFunc("/api/settings/secrets/gitlab-token", h.handleSettingsToken)
 	return h
 }
 
@@ -91,7 +97,7 @@ func (h *Handler) WithEvents(bus EventsBus, probeToken string) *Handler {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/healthz", "/api/me", "/api/links", "/api/apps", "/api/history", "/api/metrics", "/api/events", "/api/events/stream",
-		"/api/clusters", "/api/deployments":
+		"/api/clusters", "/api/deployments", "/api/settings", "/api/settings/status", "/api/settings/secrets/gitlab-token":
 		h.mux.ServeHTTP(w, r)
 	default:
 		if strings.HasPrefix(r.URL.Path, "/api/deployments/") {
