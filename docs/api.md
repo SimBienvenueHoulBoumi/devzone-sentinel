@@ -169,7 +169,7 @@ Chaque événement a la forme suivante :
 - `id` : identifiant croissant, utilisé par `Last-Event-ID` sur le flux ;
 - `time` : date RFC 3339 UTC, à la seconde ;
 - `source` : `sentinel` pour les événements internes, `probe:<nom>` pour ceux d'une sonde ;
-- `kind` : `saturation_start`, `saturation_end`, `app_unhealthy`, `app_recovered`, `repair` ou `info` ;
+- `kind` : `saturation_start`, `saturation_end`, `app_unhealthy`, `app_recovered`, `repair`, `info` ou `deployment` (émis par la console, source `console`) ;
 - `severity` : `info`, `warning` ou `critical` ;
 - `subject` : cible de l'événement (nœud, ou `namespace/application`) ;
 - `message` : texte lisible.
@@ -284,6 +284,150 @@ Réponse **201** : l'événement enregistré, avec son `id` et sa `source` (`pro
 Erreurs : 400 `{"error":"bad_request"}` (JSON invalide, champ hors règle) ; 401 ; 404 ; 405 (méthode
 autre que GET ou POST) ; 413 ; 429.
 
+### `GET /api/clusters`
+
+Retourne les clusters connus de la console : aujourd'hui, le cluster courant, nommé par `CLUSTER_NAME`.
+Exige le rôle `superadmin`, sinon 403. La réponse est une liste pour préparer les clusters distants de l'agent.
+
+Réponse :
+
+```json
+[
+  {
+    "name": "devzone",
+    "version": "v1.30.4",
+    "connected": true,
+    "nodes": [
+      {"name": "node-1", "ready": true, "cpu": "3", "memory": "7907Mi"}
+    ]
+  }
+]
+```
+
+- `cpu` et `memory` : capacité allouable du nœud, au format Kubernetes.
+
+Erreurs : 403 `{"error":"forbidden"}` ; 503 `{"error":"unavailable"}` si l'API Kubernetes ne répond pas.
+
+### `GET /api/deployments`
+
+Liste les applications déployées par la console : les `Application` Argo CD générées par l'`ApplicationSet`
+`applications`. Les applications créées à la main ne sont pas listées.
+Exige le rôle `superadmin`, sinon 403.
+
+Réponse :
+
+```json
+[
+  {
+    "namespace": "devzone-apps",
+    "name": "devzone-apps-shop-api",
+    "image": "harbor.devzone.internal/shop/api:1.2.3",
+    "host": "shop-api.devzone.internal",
+    "sync": "Synced",
+    "health": "Healthy",
+    "message": "successfully synced",
+    "lastDeployed": "2026-01-01T10:00:00Z"
+  }
+]
+```
+
+- `sync` : `Synced`, `OutOfSync`… (état de synchronisation Argo CD) ;
+- `health` : `Healthy`, `Progressing`, `Degraded`… (santé Argo CD) ;
+- `message` : dernier message de condition, ou de la dernière opération ;
+- `lastDeployed` : date RFC 3339 de la fin de la dernière opération ; vide si elle n'existe pas encore.
+
+Un champ absent dans Argo CD reste vide (chaîne vide), sans erreur. Sans application, la réponse est `[]`.
+
+Erreurs : 403 `{"error":"forbidden"}` ; 503 `{"error":"unavailable"}` si Argo CD ne répond pas.
+
+### `POST /api/deployments`
+
+Déploie une application : la demande est validée, puis son `values.yaml` est écrit dans le projet GitLab
+(`DEPLOY_PROJECT`), dans `apps/<namespace>/<name>/values.yaml`, par un commit sur `main`.
+Sentinel n'écrit jamais dans Kubernetes : c'est Argo CD qui applique le changement.
+Exige le rôle `superadmin`, sinon 403.
+
+Corps (JSON) :
+
+```json
+{
+  "namespace": "devzone-apps",
+  "name": "shop-api",
+  "image": "harbor.devzone.internal/shop/api:1.2.3",
+  "port": 8080,
+  "replicas": 2,
+  "role": "portail",
+  "resources": {"cpu": "500m", "memory": "512Mi"}
+}
+```
+
+Règles de validation :
+- `name` : nom DNS-1123 de 40 caractères au plus ;
+- `namespace` : l'un des namespaces de `DEPLOY_NAMESPACES` (défaut `devzone-apps`) ;
+- `image` : doit commencer par `DEPLOY_REGISTRY` (défaut `harbor.devzone.internal/`), avec un tag explicite ; le tag `latest` est refusé ;
+- `port` : de 1 à 65535 ;
+- `role` : l'un des rôles de `DEPLOY_ROLES` (défaut `portail`) ;
+- `replicas` : de 1 à 5 ;
+- `resources.cpu` : quantité Kubernetes positive, au plus `2` ;
+- `resources.memory` : quantité Kubernetes positive, au plus `2Gi`.
+
+Le `values.yaml` écrit contient `image`, `port`, `replicas`, `role`, `resources` et `host`
+(`<name>.<DEPLOY_DOMAIN>`, défaut `devzone.internal`).
+
+Le commit a pour message `deploy(<namespace>/<name>): <image>` et pour auteur l'en-tête `X-Auth-Request-User`
+(défaut `console`). Un contenu identique à l'existant ne crée aucun commit.
+
+Réponses :
+- **201** : création. Corps : `{"namespace":"devzone-apps","name":"shop-api","image":"…","host":"shop-api.devzone.internal"}` ;
+- **200** : mise à jour (même chemin Git). Même corps ;
+- **422** : validation en échec, avec le détail de chaque champ fautif :
+
+```json
+{
+  "error": "validation",
+  "fields": [
+    {"field": "image", "message": "le tag latest est refusé, utiliser un tag explicite"},
+    {"field": "replicas", "message": "nombre de réplicas attendu entre 1 et 5"}
+  ]
+}
+```
+
+Autres erreurs : 400 `{"error":"bad_request"}` (JSON invalide) ; 403 ; 413 `{"error":"payload_too_large"}` (corps au-delà de 8 Kio) ;
+429 `{"error":"rate_limited"}` ; 502 `{"error":"upstream_error"}` si GitLab échoue (le détail reste dans les journaux) ;
+503 `{"error":"unavailable"}` si le jeton GitLab est absent ou illisible, ou si l'écriture n'est pas configurée.
+
+Un événement `deployment` (source `console`) est publié sur le flux d'événements après succès.
+
+Requête :
+
+```bash
+curl -X POST https://sentinel.example/api/deployments \
+  -H 'X-Auth-Request-Groups: superadmin' \
+  -H 'X-Auth-Request-User: alice' \
+  -H 'Content-Type: application/json' \
+  -d '{"namespace":"devzone-apps","name":"shop-api","image":"harbor.devzone.internal/shop/api:1.2.3","port":8080,"replicas":2,"role":"portail","resources":{"cpu":"500m","memory":"512Mi"}}'
+```
+
+### `DELETE /api/deployments/{namespace}/{name}`
+
+Supprime un déploiement : le `values.yaml` est retiré de Git par un commit `undeploy(<namespace>/<name>)`, puis
+Argo CD supprime l'application. La suppression est asynchrone.
+Exige le rôle `superadmin`, sinon 403.
+
+Réponse **202** : `{"status":"accepted"}`.
+
+Erreurs : 404 `{"error":"not_found"}` si le déploiement n'existe pas dans Git ; 422 (namespace hors
+`DEPLOY_NAMESPACES` ou nom invalide, même détail que `POST`) ; 429 ; 502 ; 503.
+
+Requête :
+
+```bash
+curl -X DELETE -H 'X-Auth-Request-Groups: superadmin' -H 'X-Auth-Request-User: alice' \
+  https://sentinel.example/api/deployments/devzone-apps/shop-api
+```
+
+Limite : `POST` et `DELETE` partagent **10 écritures par minute**, au-delà 429.
+
 ### Toute autre route
 
 Répond 404 JSON :
@@ -303,7 +447,9 @@ aucune page HTML ni aucun fichier statique par sentinel.
 | 401 | `{"error":"unauthorized"}` | jeton de sonde absent ou faux (`POST /api/events`) |
 | 403 | `{"error":"forbidden"}` | droits insuffisants |
 | 404 | `{"error":"not_found"}` | route inconnue, ou `POST /api/events` sans `EVENTS_TOKEN` |
+| 422 | `{"error":"validation","fields":[…]}` | demande de déploiement invalide (`POST /api/deployments`, `DELETE` hors cible) |
 | 405 | `{"error":"method_not_allowed"}` | méthode non prise en charge (`/api/events`) |
 | 413 | `{"error":"payload_too_large"}` | corps de sonde au-delà de 4 Kio |
 | 429 | `{"error":"rate_limited"}` | plus de 60 requêtes de sondes par minute |
-| 503 | `{"error":"unavailable"}` | flux d'événements sans bus branché |
+| 502 | `{"error":"upstream_error"}` | échec de GitLab lors d'une écriture de déploiement |
+| 503 | `{"error":"unavailable"}` | flux d'événements sans bus branché ; cluster ou Argo CD injoignable ; jeton GitLab absent (écritures de déploiement) |

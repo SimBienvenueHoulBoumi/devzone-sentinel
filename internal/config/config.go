@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -34,6 +35,22 @@ type Config struct {
 	SaturationSamples int
 	// EventsToken is the bearer token probes must present to POST /api/events; empty disables the route.
 	EventsToken string
+	// DeployGitLabURL est l'URL de base de GitLab pour les écritures de déploiement ; vide désactive l'écriture.
+	DeployGitLabURL string
+	// DeployProject est le projet GitLab (« groupe/projet ») qui reçoit les values.yaml.
+	DeployProject string
+	// DeployTokenFile est le fichier qui contient le jeton GitLab ; jamais le jeton lui-même.
+	DeployTokenFile string
+	// DeployRegistry est le préfixe obligatoire des images déployées, terminé par « / ».
+	DeployRegistry string
+	// DeployNamespaces liste les namespaces cibles autorisés.
+	DeployNamespaces []string
+	// DeployRoles liste les rôles SSO pouvant porter une application.
+	DeployRoles []string
+	// DeployDomain est le domaine des hosts d'application (<name>.<domaine>).
+	DeployDomain string
+	// ClusterName est le nom logique du cluster affiché par la console.
+	ClusterName string
 }
 
 // Load reads configuration from environment variables.
@@ -50,6 +67,11 @@ func Load() (Config, error) {
 		MetricsRetention:  24 * time.Hour,
 		SaturationPercent: 90,
 		SaturationSamples: 3,
+		DeployRegistry:    "harbor.devzone.internal/",
+		DeployNamespaces:  []string{"devzone-apps"},
+		DeployRoles:       []string{"portail"},
+		DeployDomain:      "devzone.internal",
+		ClusterName:       "devzone",
 	}
 
 	var err error
@@ -106,7 +128,43 @@ func Load() (Config, error) {
 	// Le jeton vient d'un secret : il n'est jamais journalisé, seulement lu ici.
 	cfg.EventsToken = os.Getenv("EVENTS_TOKEN")
 
+	// Déploiement : le jeton GitLab n'est lu qu'à l'écriture (fichier), seule sa position est configurée ici.
+	cfg.DeployGitLabURL = os.Getenv("DEPLOY_GITLAB_URL")
+	cfg.DeployProject = os.Getenv("DEPLOY_PROJECT")
+	cfg.DeployTokenFile = os.Getenv("DEPLOY_TOKEN_FILE")
+	if v := os.Getenv("DEPLOY_REGISTRY"); v != "" {
+		cfg.DeployRegistry = v
+	}
+	// Sans « / » final, le préfixe « harbor.devzone.internal » laisserait passer « harbor.devzone.internal.evil/… ».
+	if !strings.HasSuffix(cfg.DeployRegistry, "/") {
+		cfg.DeployRegistry += "/"
+	}
+	if v := listEnv("DEPLOY_NAMESPACES"); v != nil {
+		cfg.DeployNamespaces = v
+	}
+	if v := listEnv("DEPLOY_ROLES"); v != nil {
+		cfg.DeployRoles = v
+	}
+	if v := os.Getenv("DEPLOY_DOMAIN"); v != "" {
+		cfg.DeployDomain = v
+	}
+	if v := os.Getenv("CLUSTER_NAME"); v != "" {
+		cfg.ClusterName = v
+	}
+
 	return cfg, nil
+}
+
+// listEnv lit une liste séparée par des virgules ; espaces ignorés, entrées vides retirées.
+// Absente ou vide, elle renvoie nil pour que la valeur par défaut soit gardée.
+func listEnv(key string) []string {
+	var out []string
+	for _, part := range strings.Split(os.Getenv(key), ",") {
+		if v := strings.TrimSpace(part); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // floatEnv lit une variable décimale ; absente ou vide, la valeur par défaut est gardée.

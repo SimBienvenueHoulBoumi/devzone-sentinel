@@ -5,6 +5,9 @@ import "time"
 // Source d'un événement émis par sentinel lui-même. Les sondes, elles, sont « probe:<nom> ».
 const SourceSentinel = "sentinel"
 
+// SourceConsole identifie les événements émis par la console lors d'un déploiement ou d'une suppression.
+const SourceConsole = "console"
+
 // probePrefix préfixe la source d'un événement envoyé par une sonde.
 const probePrefix = "probe:"
 
@@ -18,6 +21,9 @@ const (
 	KindAppRecovered    Kind = "app_recovered"
 	KindRepair          Kind = "repair"
 	KindInfo            Kind = "info"
+	// KindDeployment est émis par la console après un déploiement ou une suppression réussi.
+	// Il n'est pas accepté par POST /api/events (ValidKind) : une sonde ne doit pas pouvoir se faire passer pour la console.
+	KindDeployment Kind = "deployment"
 )
 
 // Severity classe la gravité d'un événement pour l'affichage.

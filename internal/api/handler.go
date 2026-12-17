@@ -31,7 +31,11 @@ type Handler struct {
 	// eventsToken est le jeton des sondes ; vide, POST /api/events répond 404.
 	eventsToken string
 	// probeLimit limite le débit de POST /api/events, toutes sondes confondues.
-	probeLimit   *tokenBucket
+	probeLimit *tokenBucket
+	// deploy regroupe les dépendances de l'API de déploiement ; vide, ses routes répondent 503.
+	deploy DeployDeps
+	// deployLimit limite les écritures de déploiement (POST et DELETE), toutes confondues.
+	deployLimit  *tokenBucket
 	groupsHeader string
 	Now          func() time.Time
 	// Heartbeat est la période du battement de cœur du flux SSE ; injectable pour les tests.
@@ -51,6 +55,7 @@ func NewHandler(store *watch.Store, history *repair.History, links links.LinkSou
 		Now:          time.Now,
 		Heartbeat:    sseDefaultHeartbeat,
 		probeLimit:   newTokenBucket(probeRatePerMinute, time.Minute, time.Now),
+		deployLimit:  newDeployLimit(time.Now),
 		mux:          http.NewServeMux(),
 	}
 	h.mux.HandleFunc("/healthz", h.handleHealthz)
@@ -61,6 +66,10 @@ func NewHandler(store *watch.Store, history *repair.History, links links.LinkSou
 	h.mux.HandleFunc("/api/metrics", h.handleMetrics)
 	h.mux.HandleFunc("/api/events", h.handleEvents)
 	h.mux.HandleFunc("/api/events/stream", h.handleEventsStream)
+	h.mux.HandleFunc("/api/clusters", h.handleClusters)
+	h.mux.HandleFunc("/api/deployments", h.handleDeployments)
+	// Motif de sous-arbre : /api/deployments/{namespace}/{name} est découpé par handleDeploymentItem.
+	h.mux.HandleFunc("/api/deployments/", h.handleDeploymentItem)
 	return h
 }
 
@@ -81,9 +90,14 @@ func (h *Handler) WithEvents(bus EventsBus, probeToken string) *Handler {
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
-	case "/healthz", "/api/me", "/api/links", "/api/apps", "/api/history", "/api/metrics", "/api/events", "/api/events/stream":
+	case "/healthz", "/api/me", "/api/links", "/api/apps", "/api/history", "/api/metrics", "/api/events", "/api/events/stream",
+		"/api/clusters", "/api/deployments":
 		h.mux.ServeHTTP(w, r)
 	default:
+		if strings.HasPrefix(r.URL.Path, "/api/deployments/") {
+			h.mux.ServeHTTP(w, r)
+			return
+		}
 		writeError(w, http.StatusNotFound, "not_found")
 	}
 }
