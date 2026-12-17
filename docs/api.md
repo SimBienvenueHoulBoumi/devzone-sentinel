@@ -49,6 +49,7 @@ Sans groupe :
 ### `GET /api/links`
 
 Retourne la liste des liens de services découverts depuis les Ingress du cluster.
+Les liens viennent des Ingress annotées `gethomepage.dev/enabled: "true"`, avec `gethomepage.dev/name`, `gethomepage.dev/description`, `gethomepage.dev/group` et `gethomepage.dev/href` ; à défaut de `href` (ou si elle n'est pas une URL `https://` valide), l'URL est `https://<host>/`.
 Exige le rôle `portail` ou `superadmin`, sinon 403.
 
 Réponse :
