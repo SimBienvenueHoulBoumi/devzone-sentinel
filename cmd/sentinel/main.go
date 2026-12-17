@@ -9,11 +9,13 @@ import (
 	"syscall"
 	"time"
 
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/api"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/config"
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/deploy"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/events"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/links"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/metrics"
@@ -74,11 +76,27 @@ func main() {
 	// Saturation : lit les mesures du magasin et publie les débuts et fins de saturation des nœuds.
 	detector := saturation.NewDetector(metricsStore, bus, cfg.SaturationPercent, cfg.SaturationSamples, cfg.MetricsInterval, time.Now())
 
+	// Déploiement : les écritures passent par GitLab (jamais par Kubernetes) ; le jeton n'est lu qu'au moment d'écrire.
+	dynClient, err := dynamic.NewForConfig(restCfg)
+	if err != nil {
+		logger.Error("failed to create dynamic kubernetes client", "err", err)
+		os.Exit(1)
+	}
+	logger.Info("API de déploiement", "gitlab_configured", cfg.DeployGitLabURL != "" && cfg.DeployProject != "" && cfg.DeployTokenFile != "")
+	deployDeps := api.DeployDeps{
+		Git:     deploy.NewGitLab(cfg.DeployGitLabURL, cfg.DeployProject, cfg.DeployTokenFile),
+		Apps:    deploy.NewArgoReader(dynClient),
+		Cluster: deploy.NewClusterReader(cfg.ClusterName, client),
+		Options: deploy.Options{Registry: cfg.DeployRegistry, Namespaces: cfg.DeployNamespaces, Roles: cfg.DeployRoles},
+		Domain:  cfg.DeployDomain,
+	}
+
 	// Le jeton des sondes n'est jamais journalisé : on indique seulement si la route est active.
 	logger.Info("POST /api/events", "enabled", cfg.EventsToken != "")
 	handler := api.NewHandler(store, history, links.NewIngressLinkSource(watcher.IngressLister()), cfg.GroupsHeader).
 		WithMetrics(metricsStore).
-		WithEvents(bus, cfg.EventsToken)
+		WithEvents(bus, cfg.EventsToken).
+		WithDeploy(deployDeps)
 	srv := &http.Server{Addr: cfg.ListenAddr, Handler: handler}
 
 	ctx, cancel := context.WithCancel(context.Background())
