@@ -9,7 +9,7 @@ import (
 	netlisters "k8s.io/client-go/listers/networking/v1"
 )
 
-// Annotations standard gethomepage.dev lues sur les Ingress.
+// Annotations standard gethomepage.dev lues sur les Ingress et les IngressRoute.
 const (
 	annotationEnabled     = "gethomepage.dev/enabled"
 	annotationName        = "gethomepage.dev/name"
@@ -18,8 +18,10 @@ const (
 	annotationHref        = "gethomepage.dev/href"
 )
 
-// Link is a portal entry discovered from an Ingress.
+// Link is a portal entry discovered from an Ingress or an IngressRoute.
+// Namespace n'est pas exposé en JSON : il ne sert qu'à l'usage interne, le contrat de /api/links reste inchangé.
 type Link struct {
+	Namespace   string `json:"-"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Group       string `json:"group"`
@@ -52,45 +54,98 @@ func (s *IngressLinkSource) Links() []Link {
 	}
 	out := make([]Link, 0, len(ings))
 	for _, ing := range ings {
-		if ing.Annotations[annotationEnabled] != "true" {
-			continue
+		if l, ok := linkFrom(ing.Namespace, ing.Annotations, ingressHost(ing)); ok {
+			out = append(out, l)
 		}
-		name := ing.Annotations[annotationName]
-		if name == "" {
-			continue
-		}
-		url := ingressURL(ing)
-		if url == "" {
-			continue
-		}
-		out = append(out, Link{
-			Name:        name,
-			Description: ing.Annotations[annotationDescription],
-			Group:       ing.Annotations[annotationGroup],
-			URL:         url,
-		})
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Group != out[j].Group {
-			return out[i].Group < out[j].Group
-		}
-		return out[i].Name < out[j].Name
-	})
-	return out
+	return sortLinks(out)
 }
 
-// ingressURL retourne l'href annoté s'il est une URL https avec hôte,
-// sinon la racine https du premier host de l'Ingress, ou "" si aucun.
-func ingressURL(ing *netv1.Ingress) string {
-	if href := ing.Annotations[annotationHref]; href != "" {
+// ingressHost retourne le premier host de l'Ingress, ou "" si aucun.
+func ingressHost(ing *netv1.Ingress) string {
+	for _, rule := range ing.Spec.Rules {
+		if rule.Host != "" {
+			return rule.Host
+		}
+	}
+	return ""
+}
+
+// linkFrom construit un lien à partir des annotations gethomepage.dev d'une ressource.
+// Les règles sont communes aux Ingress et aux IngressRoute : enabled "true", name non vide,
+// URL = href https valide, sinon "https://<host>/". Le booléen indique si la ressource est retenue.
+func linkFrom(namespace string, ann map[string]string, host string) (Link, bool) {
+	if ann[annotationEnabled] != "true" {
+		return Link{}, false
+	}
+	name := ann[annotationName]
+	if name == "" {
+		return Link{}, false
+	}
+	u := hrefOrRoot(ann[annotationHref], host)
+	if u == "" {
+		return Link{}, false
+	}
+	return Link{
+		Namespace:   namespace,
+		Name:        name,
+		Description: ann[annotationDescription],
+		Group:       ann[annotationGroup],
+		URL:         u,
+	}, true
+}
+
+// hrefOrRoot retourne href s'il est une URL https avec hôte, sinon la racine https de host, ou "" si aucun.
+func hrefOrRoot(href, host string) string {
+	if href != "" {
 		if u, err := url.Parse(href); err == nil && u.Scheme == "https" && u.Host != "" {
 			return href
 		}
 	}
-	for _, rule := range ing.Spec.Rules {
-		if rule.Host != "" {
-			return "https://" + rule.Host + "/"
-		}
+	if host != "" {
+		return "https://" + host + "/"
 	}
 	return ""
+}
+
+// sortLinks trie par groupe puis par nom.
+func sortLinks(links []Link) []Link {
+	sort.Slice(links, func(i, j int) bool {
+		if links[i].Group != links[j].Group {
+			return links[i].Group < links[j].Group
+		}
+		return links[i].Name < links[j].Name
+	})
+	return links
+}
+
+// MergedLinkSource fusionne plusieurs sources (Ingress, IngressRoute) en une seule liste.
+type MergedLinkSource struct {
+	sources []LinkSource
+}
+
+// NewMergedLinkSource crée une source qui concatène les liens de chaque source.
+func NewMergedLinkSource(sources ...LinkSource) *MergedLinkSource {
+	return &MergedLinkSource{sources: sources}
+}
+
+// Links retourne la fusion des sources, triée par groupe puis par nom, sans doublon d'URL.
+// Pourquoi dédoublonner par URL : un même service peut être exposé par un Ingress et une IngressRoute ;
+// on garde la première occurrence dans l'ordre de tri.
+func (m *MergedLinkSource) Links() []Link {
+	all := make([]Link, 0)
+	for _, s := range m.sources {
+		all = append(all, s.Links()...)
+	}
+	sorted := sortLinks(all)
+	seen := make(map[string]bool, len(sorted))
+	out := make([]Link, 0, len(sorted))
+	for _, l := range sorted {
+		if seen[l.URL] {
+			continue
+		}
+		seen[l.URL] = true
+		out = append(out, l)
+	}
+	return out
 }

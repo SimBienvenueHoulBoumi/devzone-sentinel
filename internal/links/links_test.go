@@ -55,7 +55,7 @@ func TestIngressLinkSource(t *testing.T) {
 				"gethomepage.dev/group":       "Tools",
 				"gethomepage.dev/href":        "https://app.example.com/x",
 			}, "other.example.com")},
-			want: []Link{{Name: "My App", Description: "Desc", Group: "Tools", URL: "https://app.example.com/x"}},
+			want: []Link{{Namespace: "ns", Name: "My App", Description: "Desc", Group: "Tools", URL: "https://app.example.com/x"}},
 		},
 		{
 			name: "repli sur le host en racine si href absent",
@@ -63,7 +63,7 @@ func TestIngressLinkSource(t *testing.T) {
 				"gethomepage.dev/enabled": "true",
 				"gethomepage.dev/name":    "App",
 			}, "app.example.com")},
-			want: []Link{{Name: "App", URL: "https://app.example.com/"}},
+			want: []Link{{Namespace: "ns", Name: "App", URL: "https://app.example.com/"}},
 		},
 		{
 			name: "enabled absent ignoree",
@@ -94,7 +94,7 @@ func TestIngressLinkSource(t *testing.T) {
 				"gethomepage.dev/name":    "App",
 				"gethomepage.dev/href":    "http://x",
 			}, "app.example.com")},
-			want: []Link{{Name: "App", URL: "https://app.example.com/"}},
+			want: []Link{{Namespace: "ns", Name: "App", URL: "https://app.example.com/"}},
 		},
 		{
 			name: "ni host ni href ignoree",
@@ -124,9 +124,9 @@ func TestIngressLinkSource(t *testing.T) {
 				}, "b.example.com"),
 			},
 			want: []Link{
-				{Name: "Beta", Group: "Ops", URL: "https://b.example.com/"},
-				{Name: "Zeta", Group: "Ops", URL: "https://z.example.com/"},
-				{Name: "Alpha", Group: "Tools", URL: "https://a.example.com/"},
+				{Namespace: "ns", Name: "Beta", Group: "Ops", URL: "https://b.example.com/"},
+				{Namespace: "ns", Name: "Zeta", Group: "Ops", URL: "https://z.example.com/"},
+				{Namespace: "ns", Name: "Alpha", Group: "Tools", URL: "https://a.example.com/"},
 			},
 		},
 	}
