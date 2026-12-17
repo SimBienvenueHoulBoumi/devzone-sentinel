@@ -6,9 +6,11 @@ import (
 )
 
 // Snapshot est une copie cohérente de l'état des réglages. Le jeton n'y figure pas : il s'obtient par Store.Token.
+// TokenHost est l'hôte où le jeton a été saisi (jamais le jeton lui-même).
 type Snapshot struct {
 	Settings       Settings
 	TokenPresent   bool
+	TokenHost      string
 	TokenExpiresAt *time.Time
 }
 
@@ -18,6 +20,7 @@ type Store struct {
 	mu        sync.RWMutex
 	settings  Settings
 	token     string
+	tokenHost string
 	expiresAt *time.Time
 	subs      []func(Snapshot)
 }
@@ -36,7 +39,7 @@ func (st *Store) Snapshot() Snapshot {
 
 // snapshotLocked suppose le verrou tenu.
 func (st *Store) snapshotLocked() Snapshot {
-	snap := Snapshot{Settings: st.settings, TokenPresent: st.token != ""}
+	snap := Snapshot{Settings: st.settings, TokenPresent: st.token != "", TokenHost: st.tokenHost}
 	if st.expiresAt != nil {
 		t := *st.expiresAt
 		snap.TokenExpiresAt = &t
@@ -72,12 +75,25 @@ func (st *Store) SetSettings(s Settings) {
 	}
 }
 
-// SetToken remplace le jeton. Une nouvelle valeur efface la date d'expiration connue : elle ne vaut plus pour ce jeton.
-func (st *Store) SetToken(token string) {
+// gitlabState renvoie, sous un seul verrou, les réglages, le jeton et son hôte d'enregistrement.
+// Pourquoi d'un coup : la connexion GitLab ne doit jamais mélanger un jeton et l'hôte d'un autre état.
+func (st *Store) gitlabState() (Settings, string, string) {
+	st.mu.RLock()
+	defer st.mu.RUnlock()
+	return st.settings, st.token, st.tokenHost
+}
+
+// SetToken remplace le jeton et l'hôte où il a été saisi. Une nouvelle valeur efface la date d'expiration connue :
+// elle ne vaut plus pour ce jeton. Un jeton vide efface aussi l'hôte.
+func (st *Store) SetToken(token, host string) {
 	st.mu.Lock()
-	changed := token != st.token
+	if token == "" {
+		host = ""
+	}
+	changed := token != st.token || host != st.tokenHost
 	if changed {
 		st.token = token
+		st.tokenHost = host
 		st.expiresAt = nil
 	}
 	snap := st.snapshotLocked()

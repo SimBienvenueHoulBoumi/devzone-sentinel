@@ -14,8 +14,10 @@ const (
 	// ConfigMapName et SecretName sont les noms par défaut ; SETTINGS_CONFIGMAP et SETTINGS_SECRET les remplacent.
 	ConfigMapName = "sentinel-settings"
 	SecretName    = "sentinel-secrets"
-	// TokenKey est la seule clé du Secret : le jeton GitLab.
+	// TokenKey est la clé du Secret qui porte le jeton GitLab.
 	TokenKey = "gitlab-token"
+	// TokenHostKey est la clé du Secret qui porte l'hôte où le jeton a été saisi : le jeton ne sert que vers cet hôte.
+	TokenHostKey = "gitlab-token-host"
 
 	// Clés de la ConfigMap : un contrat partagé avec l'infrastructure (Ansible), à ne pas renommer.
 	KeyGitOpsURL     = "gitops.url"
@@ -77,6 +79,17 @@ func FromEnv(cfg config.Config) Settings {
 		s.Repair.Mode = ModeDryRun
 	}
 	return s
+}
+
+// ParseHosts découpe la liste SETTINGS_ALLOWED_HOSTS (séparée par des virgules) en hôtes en minuscules, sans vides.
+func ParseHosts(raw string) []string {
+	var out []string
+	for _, h := range strings.Split(raw, ",") {
+		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 // RegistryPrefix renvoie le préfixe obligatoire des images : « <hôte de registry.url>/<registry.project>/ ».

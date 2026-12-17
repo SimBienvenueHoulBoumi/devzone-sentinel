@@ -52,9 +52,15 @@ type settingsEnv struct {
 	logs    *logBuf
 }
 
-// newSettingsEnv monte l'API avec un service de réglages sur un clientset factice.
-// Il remplace le journal par défaut pour capturer aussi les erreurs journalisées par le handler ; le test le restaure.
+// newSettingsEnv monte l'API avec un service de réglages sur un clientset factice, sans liste d'hôtes explicite.
 func newSettingsEnv(t *testing.T, objs ...runtime.Object) settingsEnv {
+	t.Helper()
+	return newSettingsEnvWith(t, nil, objs...)
+}
+
+// newSettingsEnvWith est newSettingsEnv avec une liste d'hôtes admis (SETTINGS_ALLOWED_HOSTS) : vide, seuls les hôtes initiaux le sont.
+// Il remplace le journal par défaut pour capturer aussi les erreurs journalisées par le handler ; le test le restaure.
+func newSettingsEnvWith(t *testing.T, hosts []string, objs ...runtime.Object) settingsEnv {
 	t.Helper()
 	if len(objs) == 0 {
 		objs = []runtime.Object{
@@ -85,7 +91,7 @@ func newSettingsEnv(t *testing.T, objs ...runtime.Object) settingsEnv {
 		Repair: settings.Repair{Mode: settings.ModeDryRun},
 	})
 	dyn := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
-	svc := settings.NewService(client, dyn, settings.Options{Namespace: settingsTestNS}, store, nil, nil, journal)
+	svc := settings.NewService(client, dyn, settings.Options{Namespace: settingsTestNS, AllowedHosts: hosts}, store, nil, nil, journal)
 	h := NewHandler(nil, nil, nil, groupsHeader).WithSettings(svc)
 	return settingsEnv{handler: h, client: client, logs: logs}
 }
@@ -163,6 +169,41 @@ func TestPutSettingsValidation422(t *testing.T) {
 	body := rec.Body.String()
 	if !strings.Contains(body, `"error":"validation"`) || !strings.Contains(body, settings.KeyGitOpsURL) || !strings.Contains(body, settings.KeyRepairMode) {
 		t.Fatalf("champs fautifs absents : %s", body)
+	}
+}
+
+// TestPutSettingsHostOutsideList422 vérifie le 422 « Hôte non autorisé » pour un gitops.url hors de la liste admise.
+func TestPutSettingsHostOutsideList422(t *testing.T) {
+	e := newSettingsEnv(t)
+	rec := e.call(http.MethodPut, "/api/settings", `{"gitops":{"url":"https://evil.exemple.net"}}`, "superadmin")
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("statut %d, attendu 422", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, settings.KeyGitOpsURL) || !strings.Contains(body, "Hôte non autorisé") {
+		t.Fatalf("champ ou message absent : %s", body)
+	}
+}
+
+// TestPutSettingsHostChangeClearsToken vérifie que changer l'hôte efface le jeton : la réponse indique present:false.
+func TestPutSettingsHostChangeClearsToken(t *testing.T) {
+	e := newSettingsEnvWith(t, []string{"gitlab.devzone.internal", "gitlab2.devzone.internal"})
+	if rec := e.call(http.MethodPut, "/api/settings/secrets/gitlab-token", `{"value":"`+settingsTestToken+`"}`, "superadmin"); rec.Code != http.StatusOK {
+		t.Fatalf("PUT jeton : statut %d", rec.Code)
+	}
+	rec := e.call(http.MethodPut, "/api/settings", `{"gitops":{"url":"https://gitlab2.devzone.internal"}}`, "superadmin")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT hôte : statut %d : %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"present":false`) {
+		t.Fatalf("présence du jeton non effacée : %s", rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), settingsTestToken) || strings.Contains(e.logs.String(), settingsTestToken) {
+		t.Fatal("le jeton apparaît dans la réponse ou les journaux")
+	}
+	sec, _ := e.client.CoreV1().Secrets(settingsTestNS).Get(context.Background(), settings.SecretName, metav1.GetOptions{})
+	if len(sec.Data[settings.TokenKey]) != 0 {
+		t.Fatal("jeton subsistant dans le Secret après changement d'hôte")
 	}
 }
 

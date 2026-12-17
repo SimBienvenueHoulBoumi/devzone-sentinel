@@ -22,6 +22,9 @@ var (
 	ErrGitLab = errors.New("échec de l'appel GitLab")
 	// ErrNotFound signale un fichier de déploiement absent (404).
 	ErrNotFound = errors.New("déploiement introuvable")
+	// ErrTokenMismatch signale qu'aucun jeton n'est autorisé vers l'hôte de la connexion : le jeton doit être saisi à nouveau.
+	// Il reste une erreur de ErrUnavailable (503 côté API), et aucune requête n'est envoyée.
+	ErrTokenMismatch = fmt.Errorf("%w (jeton à saisir à nouveau)", ErrUnavailable)
 )
 
 const (
@@ -35,11 +38,29 @@ const (
 
 // Connection décrit où et avec quel jeton écrire dans GitLab. Elle est relue à chaque appel :
 // un réglage modifié à chaud s'applique à l'écriture suivante, sans redémarrage.
+// TokenHost est l'hôte où le jeton a été saisi : le jeton ne part que vers cet hôte.
 type Connection struct {
-	BaseURL string
-	Project string
-	Branch  string
-	Token   string
+	BaseURL   string
+	Project   string
+	Branch    string
+	Token     string
+	TokenHost string
+}
+
+// HostOf renvoie l'hôte (avec port éventuel) d'une URL, en minuscules ; vide si l'URL est illisible.
+// Pourquoi en minuscules : un nom d'hôte ne tient pas compte de la casse.
+func HostOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Host)
+}
+
+// NoRedirect désactive le suivi des redirections : une réponse 3xx est renvoyée telle quelle.
+// Pourquoi : une URL configurée ne doit pas pouvoir rediriger une requête vers un autre hôte, avec le jeton.
+func NoRedirect(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
 }
 
 // ConnectionSource fournit la connexion courante (implémentée par le magasin des réglages).
@@ -85,7 +106,7 @@ func NewGitLab(baseURL, project, tokenFile string) *GitLab {
 		project:   project,
 		tokenFile: tokenFile,
 		branch:    gitlabBranch,
-		client:    &http.Client{Timeout: gitlabTimeout},
+		client:    &http.Client{Timeout: gitlabTimeout, CheckRedirect: NoRedirect},
 	}
 }
 
@@ -209,6 +230,7 @@ func (g *GitLab) TokenExpiry(ctx context.Context) (*time.Time, error) {
 }
 
 // connection renvoie la connexion courante. Toute configuration manquante donne ErrUnavailable, sans détail.
+// Un jeton n'est utilisé que vers l'hôte où il a été saisi (TokenHost) ; sinon ErrTokenMismatch, sans aucune requête.
 // Pourquoi ne pas journaliser le chemin ni l'erreur : le jeton ne doit jamais apparaître dans les logs.
 func (g *GitLab) connection() (Connection, error) {
 	c := Connection{BaseURL: g.baseURL, Project: g.project, Branch: g.branch}
@@ -218,6 +240,7 @@ func (g *GitLab) connection() (Connection, error) {
 		c.Project = s.Project
 		c.Branch = s.Branch
 		c.Token = s.Token
+		c.TokenHost = s.TokenHost
 		if c.Branch == "" {
 			c.Branch = gitlabBranch
 		}
@@ -225,12 +248,21 @@ func (g *GitLab) connection() (Connection, error) {
 	if c.BaseURL == "" || c.Project == "" {
 		return Connection{}, ErrUnavailable
 	}
+	host := HostOf(c.BaseURL)
 	if c.Token != "" {
+		// Jeton enregistré : il ne part que vers l'hôte de sa saisie. Un jeton sans hôte enregistré (ancien Secret) est refusé.
+		// TokenHost est déjà un hôte nu (sans schéma) : on le compare en minuscules, sans le reparser comme une URL.
+		if c.TokenHost == "" || strings.ToLower(c.TokenHost) != host {
+			return Connection{}, ErrTokenMismatch
+		}
 		return c, nil
 	}
-	// Repli : jeton lu dans son fichier (configuration historique).
+	// Repli : jeton lu dans son fichier (DEPLOY_TOKEN_FILE), seulement vers l'hôte de DEPLOY_GITLAB_URL.
 	if g.tokenFile == "" {
 		return Connection{}, ErrUnavailable
+	}
+	if host == "" || host != HostOf(g.baseURL) {
+		return Connection{}, ErrTokenMismatch
 	}
 	raw, err := os.ReadFile(g.tokenFile)
 	if err != nil {

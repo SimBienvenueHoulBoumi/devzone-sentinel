@@ -93,6 +93,8 @@ func main() {
 		Namespace:     ownNamespace,
 		ConfigMapName: os.Getenv("SETTINGS_CONFIGMAP"),
 		SecretName:    os.Getenv("SETTINGS_SECRET"),
+		// Hôtes admis pour gitops.url et registry.url ; vide, seuls les hôtes des valeurs d'environnement le sont.
+		AllowedHosts: settings.ParseHosts(os.Getenv("SETTINGS_ALLOWED_HOSTS")),
 	}, settingsStore, gitlab, bus, logger)
 
 	logger.Info("API de déploiement", "gitlab_configured", cfg.DeployGitLabURL != "" && cfg.DeployProject != "" && cfg.DeployTokenFile != "")
