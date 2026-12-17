@@ -24,6 +24,9 @@ const (
 	// KindDeployment est émis par la console après un déploiement ou une suppression réussi.
 	// Il n'est pas accepté par POST /api/events (ValidKind) : une sonde ne doit pas pouvoir se faire passer pour la console.
 	KindDeployment Kind = "deployment"
+	// KindSettings est émis par la console à chaque modification de réglage (champ modifié et auteur, jamais une valeur de secret).
+	// Comme KindDeployment, il n'est pas accepté par POST /api/events.
+	KindSettings Kind = "settings"
 )
 
 // Severity classe la gravité d'un événement pour l'affichage.

@@ -27,11 +27,23 @@ var (
 const (
 	// gitlabTimeout borne chaque appel à GitLab.
 	gitlabTimeout = 10 * time.Second
-	// gitlabBranch est la branche sur laquelle sont commités les values.yaml.
+	// gitlabBranch est la branche sur laquelle sont commités les values.yaml, quand la connexion n'en précise pas.
 	gitlabBranch = "main"
 	// gitlabMaxBody borne la lecture d'une réponse GitLab.
 	gitlabMaxBody = 1 << 20
 )
+
+// Connection décrit où et avec quel jeton écrire dans GitLab. Elle est relue à chaque appel :
+// un réglage modifié à chaud s'applique à l'écriture suivante, sans redémarrage.
+type Connection struct {
+	BaseURL string
+	Project string
+	Branch  string
+	Token   string
+}
+
+// ConnectionSource fournit la connexion courante (implémentée par le magasin des réglages).
+type ConnectionSource func() Connection
 
 // GitLab écrit les fichiers de déploiement dans un projet GitLab, via l'API REST et un jeton personnel ou de projet.
 // Pourquoi l'API et non un clone Git : aucun répertoire de travail à gérer, et chaque écriture est un commit unique.
@@ -41,6 +53,8 @@ type GitLab struct {
 	tokenFile string
 	branch    string
 	client    *http.Client
+	// source, s'il est posé, remplace baseURL, project et branch, et fournit le jeton en mémoire.
+	source ConnectionSource
 }
 
 // gitlabFile est la réponse de GET /repository/files/:path (champs utiles seulement).
@@ -75,14 +89,21 @@ func NewGitLab(baseURL, project, tokenFile string) *GitLab {
 	}
 }
 
+// WithConnection branche la source de connexion : URL, projet, branche et jeton viennent alors des réglages.
+// Pourquoi un setter : NewGitLab garde sa signature. Sans jeton dans la source, le fichier DEPLOY_TOKEN_FILE sert de repli.
+func (g *GitLab) WithConnection(src ConnectionSource) *GitLab {
+	g.source = src
+	return g
+}
+
 // PutFile crée ou met à jour le fichier path par un commit. created vaut vrai pour une création.
 // Un contenu identique à l'existant ne produit aucun commit : GitLab refuse un commit vide.
 func (g *GitLab) PutFile(ctx context.Context, path string, content []byte, message, author string) (bool, error) {
-	token, err := g.readToken()
+	c, err := g.connection()
 	if err != nil {
 		return false, err
 	}
-	exists, current, err := g.getFile(ctx, token, path)
+	exists, current, err := g.getFile(ctx, c, path)
 	if err != nil {
 		return false, err
 	}
@@ -93,8 +114,8 @@ func (g *GitLab) PutFile(ctx context.Context, path string, content []byte, messa
 	if exists {
 		action = "update"
 	}
-	err = g.commit(ctx, token, gitlabCommit{
-		Branch:        g.branch,
+	err = g.commit(ctx, c, gitlabCommit{
+		Branch:        c.Branch,
 		CommitMessage: message,
 		AuthorName:    author,
 		Actions: []gitlabAction{{
@@ -111,46 +132,121 @@ func (g *GitLab) PutFile(ctx context.Context, path string, content []byte, messa
 
 // DeleteFile supprime le fichier path par un commit. ErrNotFound si le fichier n'existe pas.
 func (g *GitLab) DeleteFile(ctx context.Context, path, message, author string) error {
-	token, err := g.readToken()
+	c, err := g.connection()
 	if err != nil {
 		return err
 	}
-	exists, _, err := g.getFile(ctx, token, path)
+	exists, _, err := g.getFile(ctx, c, path)
 	if err != nil {
 		return err
 	}
 	if !exists {
 		return ErrNotFound
 	}
-	return g.commit(ctx, token, gitlabCommit{
-		Branch:        g.branch,
+	return g.commit(ctx, c, gitlabCommit{
+		Branch:        c.Branch,
 		CommitMessage: message,
 		AuthorName:    author,
 		Actions:       []gitlabAction{{Action: "delete", FilePath: path}},
 	})
 }
 
-// readToken lit le jeton dans son fichier. Toute absence ou erreur de lecture donne ErrUnavailable, sans détail.
+// ProbeBranch vérifie que le dépôt répond et que la branche existe. ErrNotFound si la branche est absente.
+// Pourquoi un appel dédié : le contrôle d'état de la console n'écrit rien.
+func (g *GitLab) ProbeBranch(ctx context.Context) error {
+	c, err := g.connection()
+	if err != nil {
+		return err
+	}
+	endpoint := c.projectURL() + "/repository/branches/" + url.PathEscape(c.Branch)
+	resp, err := g.do(ctx, http.MethodGet, endpoint, c.Token, nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, gitlabMaxBody))
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return nil
+	case http.StatusNotFound:
+		return ErrNotFound
+	default:
+		return fmt.Errorf("%w (statut %d)", ErrGitLab, resp.StatusCode)
+	}
+}
+
+// TokenExpiry lit la date d'expiration du jeton via GET /api/v4/personal_access_tokens/self.
+// nil sans erreur signifie que le jeton n'a pas de date d'expiration. Un jeton de projet peut refuser cet appel : l'erreur est alors renvoyée.
+func (g *GitLab) TokenExpiry(ctx context.Context) (*time.Time, error) {
+	c, err := g.connection()
+	if err != nil {
+		return nil, err
+	}
+	resp, err := g.do(ctx, http.MethodGet, c.BaseURL+"/api/v4/personal_access_tokens/self", c.Token, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, gitlabMaxBody))
+		return nil, fmt.Errorf("%w (statut %d)", ErrGitLab, resp.StatusCode)
+	}
+	var tok struct {
+		ExpiresAt *string `json:"expires_at"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, gitlabMaxBody)).Decode(&tok); err != nil {
+		return nil, fmt.Errorf("%w (réponse illisible)", ErrGitLab)
+	}
+	if tok.ExpiresAt == nil || *tok.ExpiresAt == "" {
+		return nil, nil
+	}
+	// GitLab renvoie une date « AAAA-MM-JJ » : on la situe à minuit UTC.
+	t, err := time.Parse("2006-01-02", *tok.ExpiresAt)
+	if err != nil {
+		return nil, fmt.Errorf("%w (date illisible)", ErrGitLab)
+	}
+	return &t, nil
+}
+
+// connection renvoie la connexion courante. Toute configuration manquante donne ErrUnavailable, sans détail.
 // Pourquoi ne pas journaliser le chemin ni l'erreur : le jeton ne doit jamais apparaître dans les logs.
-func (g *GitLab) readToken() (string, error) {
-	if g.baseURL == "" || g.project == "" || g.tokenFile == "" {
-		return "", ErrUnavailable
+func (g *GitLab) connection() (Connection, error) {
+	c := Connection{BaseURL: g.baseURL, Project: g.project, Branch: g.branch}
+	if g.source != nil {
+		s := g.source()
+		c.BaseURL = strings.TrimRight(s.BaseURL, "/")
+		c.Project = s.Project
+		c.Branch = s.Branch
+		c.Token = s.Token
+		if c.Branch == "" {
+			c.Branch = gitlabBranch
+		}
+	}
+	if c.BaseURL == "" || c.Project == "" {
+		return Connection{}, ErrUnavailable
+	}
+	if c.Token != "" {
+		return c, nil
+	}
+	// Repli : jeton lu dans son fichier (configuration historique).
+	if g.tokenFile == "" {
+		return Connection{}, ErrUnavailable
 	}
 	raw, err := os.ReadFile(g.tokenFile)
 	if err != nil {
-		return "", ErrUnavailable
+		return Connection{}, ErrUnavailable
 	}
-	token := strings.TrimSpace(string(raw))
-	if token == "" {
-		return "", ErrUnavailable
+	c.Token = strings.TrimSpace(string(raw))
+	if c.Token == "" {
+		return Connection{}, ErrUnavailable
 	}
-	return token, nil
+	return c, nil
 }
 
 // getFile lit le contenu courant du fichier. Un 404 n'est pas une erreur : il signifie « à créer ».
-func (g *GitLab) getFile(ctx context.Context, token, path string) (bool, []byte, error) {
-	endpoint := g.projectURL() + "/repository/files/" + url.PathEscape(path) + "?ref=" + url.QueryEscape(g.branch)
-	resp, err := g.do(ctx, http.MethodGet, endpoint, token, nil)
+func (g *GitLab) getFile(ctx context.Context, c Connection, path string) (bool, []byte, error) {
+	endpoint := c.projectURL() + "/repository/files/" + url.PathEscape(path) + "?ref=" + url.QueryEscape(c.Branch)
+	resp, err := g.do(ctx, http.MethodGet, endpoint, c.Token, nil)
 	if err != nil {
 		return false, nil, err
 	}
@@ -174,12 +270,12 @@ func (g *GitLab) getFile(ctx context.Context, token, path string) (bool, []byte,
 }
 
 // commit envoie un commit à GitLab ; tout statut autre que 201 est un échec.
-func (g *GitLab) commit(ctx context.Context, token string, c gitlabCommit) error {
-	body, err := json.Marshal(c)
+func (g *GitLab) commit(ctx context.Context, c Connection, body gitlabCommit) error {
+	raw, err := json.Marshal(body)
 	if err != nil {
 		return fmt.Errorf("%w (corps invalide)", ErrGitLab)
 	}
-	resp, err := g.do(ctx, http.MethodPost, g.projectURL()+"/repository/commits", token, bytes.NewReader(body))
+	resp, err := g.do(ctx, http.MethodPost, c.projectURL()+"/repository/commits", c.Token, bytes.NewReader(raw))
 	if err != nil {
 		return err
 	}
@@ -210,6 +306,6 @@ func (g *GitLab) do(ctx context.Context, method, endpoint, token string, body io
 }
 
 // projectURL renvoie l'URL de base du projet ; le chemin du projet est échappé (« groupe/projet » → « groupe%2Fprojet »).
-func (g *GitLab) projectURL() string {
-	return g.baseURL + "/api/v4/projects/" + url.PathEscape(g.project)
+func (c Connection) projectURL() string {
+	return c.BaseURL + "/api/v4/projects/" + url.PathEscape(c.Project)
 }

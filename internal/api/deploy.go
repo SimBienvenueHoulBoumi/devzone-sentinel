@@ -51,6 +51,8 @@ type DeployDeps struct {
 	Options deploy.Options
 	// Domain sert au host des applications (<name>.<domaine>).
 	Domain string
+	// RegistryPrefix, s'il est posé, donne le préfixe d'image courant ; il remplace Options.Registry (réglages à chaud).
+	RegistryPrefix func() string
 }
 
 // WithDeploy branche l'API de déploiement. Pourquoi un setter : même raison que WithMetrics et WithEvents.
@@ -179,7 +181,11 @@ func (h *Handler) createDeployment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad_request")
 		return
 	}
-	if fields := deploy.Validate(req, h.deploy.Options); len(fields) > 0 {
+	opt := h.deploy.Options
+	if h.deploy.RegistryPrefix != nil {
+		opt.Registry = h.deploy.RegistryPrefix()
+	}
+	if fields := deploy.Validate(req, opt); len(fields) > 0 {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "validation", "fields": fields})
 		return
 	}
