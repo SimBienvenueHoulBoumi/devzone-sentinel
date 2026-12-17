@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
@@ -74,7 +73,7 @@ func (s *Service) checkCluster(ctx context.Context) CheckResult {
 	})
 	if err != nil {
 		s.log.Debug("contrôle du cluster en échec", "err", err)
-		return failure(err, "API Kubernetes injoignable")
+		return failure(err)
 	}
 	return CheckResult{OK: true, Message: "API Kubernetes joignable"}
 }
@@ -100,7 +99,7 @@ func (s *Service) checkGitOps(ctx context.Context, snap Snapshot) CheckResult {
 		case errors.Is(err, deploy.ErrUnavailable):
 			return CheckResult{Message: "dépôt GitOps non configuré"}
 		}
-		return failure(err, "dépôt GitOps injoignable ou jeton refusé")
+		return failure(err)
 	}
 	// L'expiration est rafraîchie au passage, sans bloquer le résultat.
 	s.refreshExpiry(ctx)
@@ -114,20 +113,20 @@ func (s *Service) checkRegistry(ctx context.Context, baseURL string) CheckResult
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(baseURL, "/")+harborPingPath, nil)
 	if err != nil {
-		return CheckResult{Message: "registre Harbor injoignable"}
+		return failure(err)
 	}
 	// Pas de suivi de redirection : une 3xx donne un échec, jamais un appel vers un autre hôte.
 	client := &http.Client{Timeout: checkTimeout, CheckRedirect: deploy.NoRedirect}
 	resp, err := client.Do(req)
 	if err != nil {
 		s.log.Debug("contrôle du registre en échec", "err", err)
-		return failure(err, "registre Harbor injoignable")
+		return failure(err)
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
 	if resp.StatusCode != http.StatusOK {
 		s.log.Debug("contrôle du registre : statut inattendu", "statut", resp.StatusCode)
-		return CheckResult{Message: "registre Harbor injoignable"}
+		return CheckResult{Message: causeMessage(causeFromStatus(resp.StatusCode))}
 	}
 	return CheckResult{OK: true, Message: "registre joignable"}
 }
@@ -143,21 +142,15 @@ func (s *Service) checkArgo(ctx context.Context) CheckResult {
 	})
 	if err != nil {
 		s.log.Debug("contrôle d'Argo CD en échec", "err", err)
-		if apierrors.IsNotFound(err) {
-			return CheckResult{Message: "ApplicationSet « applications » introuvable"}
+		switch classifyError(err) {
+		case causeForbidden:
+			return CheckResult{Message: msgArgoDroit}
+		case causeNotFound:
+			return CheckResult{Message: msgArgoAbsent}
 		}
-		return failure(err, "Argo CD injoignable")
+		return failure(err)
 	}
 	return CheckResult{OK: true, Message: "ApplicationSet « applications » présente"}
-}
-
-// failure traduit une erreur en résultat d'échec. Un dépassement de délai a son message propre ; le reste reçoit fallback.
-// Pourquoi ne pas exposer l'erreur : elle contient des détails internes (adresses, statuts) réservés aux journaux.
-func failure(err error, fallback string) CheckResult {
-	if errors.Is(err, context.DeadlineExceeded) {
-		return CheckResult{Message: "délai de 5 s dépassé"}
-	}
-	return CheckResult{Message: fallback}
 }
 
 // callWithContext exécute fn et abandonne dès que ctx est terminé. Pour les appels sans contexte natif (Discovery).
