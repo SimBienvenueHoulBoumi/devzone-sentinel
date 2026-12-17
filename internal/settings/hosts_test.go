@@ -157,7 +157,7 @@ func TestRegistryRedirectNotFollowed(t *testing.T) {
 
 	f := newFixture(t)
 	res := f.svc.checkRegistry(context.Background(), harbor.URL)
-	if res.OK || res.Message != "registre Harbor injoignable" {
+	if res.OK || res.Message != "Service injoignable." {
 		t.Fatalf("registre = %+v, attendu un échec", res)
 	}
 	if n := cible.Load(); n != 0 {
