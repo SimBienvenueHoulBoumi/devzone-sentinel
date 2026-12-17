@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/clusters"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/links"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/metrics"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/repair"
@@ -38,7 +39,13 @@ type Handler struct {
 	// deployLimit limite les écritures de déploiement (POST et DELETE), toutes confondues.
 	deployLimit *tokenBucket
 	// settingsSvc porte les réglages (GET/PUT /api/settings) ; nil, ces routes répondent 503.
-	settingsSvc  *settings.Service
+	settingsSvc *settings.Service
+	// registry porte le registre des clusters (enregistrements, agents) ; nil, ses routes répondent 503.
+	registry *clusters.Registry
+	// platformURL est l'URL de la plateforme, incluse dans la commande d'installation de l'agent.
+	platformURL string
+	// agentLimit limite le débit de /api/agents/*, par adresse.
+	agentLimit   *ipLimiter
 	groupsHeader string
 	Now          func() time.Time
 	// Heartbeat est la période du battement de cœur du flux SSE ; injectable pour les tests.
@@ -59,6 +66,7 @@ func NewHandler(store *watch.Store, history *repair.History, links links.LinkSou
 		Heartbeat:    sseDefaultHeartbeat,
 		probeLimit:   newTokenBucket(probeRatePerMinute, time.Minute, time.Now),
 		deployLimit:  newDeployLimit(time.Now),
+		agentLimit:   newIPLimiter(agentRatePerMinute, time.Minute, time.Now),
 		mux:          http.NewServeMux(),
 	}
 	h.mux.HandleFunc("/healthz", h.handleHealthz)
@@ -70,6 +78,10 @@ func NewHandler(store *watch.Store, history *repair.History, links links.LinkSou
 	h.mux.HandleFunc("/api/events", h.handleEvents)
 	h.mux.HandleFunc("/api/events/stream", h.handleEventsStream)
 	h.mux.HandleFunc("/api/clusters", h.handleClusters)
+	h.mux.HandleFunc("/api/clusters/registrations", h.handleClusterRegistrations)
+	h.mux.HandleFunc("/api/agents/register", h.handleAgentRegister)
+	h.mux.HandleFunc("/api/agents/connect", h.handleAgentConnect)
+	h.mux.HandleFunc("/api/setup", h.handleSetup)
 	h.mux.HandleFunc("/api/deployments", h.handleDeployments)
 	// Motif de sous-arbre : /api/deployments/{namespace}/{name} est découpé par handleDeploymentItem.
 	h.mux.HandleFunc("/api/deployments/", h.handleDeploymentItem)
@@ -97,7 +109,8 @@ func (h *Handler) WithEvents(bus EventsBus, probeToken string) *Handler {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/healthz", "/api/me", "/api/links", "/api/apps", "/api/history", "/api/metrics", "/api/events", "/api/events/stream",
-		"/api/clusters", "/api/deployments", "/api/settings", "/api/settings/status", "/api/settings/secrets/gitlab-token":
+		"/api/clusters", "/api/clusters/registrations", "/api/agents/register", "/api/agents/connect", "/api/setup",
+		"/api/deployments", "/api/settings", "/api/settings/status", "/api/settings/secrets/gitlab-token":
 		h.mux.ServeHTTP(w, r)
 	default:
 		if strings.HasPrefix(r.URL.Path, "/api/deployments/") {

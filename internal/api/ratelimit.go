@@ -46,3 +46,50 @@ func (b *tokenBucket) allow() bool {
 	b.tokens--
 	return true
 }
+
+// ipLimiter applique un seau à jetons par clé (ici, l'adresse du client).
+// Pourquoi un seau par adresse : un agent ou un inconnu ne doit pas pouvoir épuiser le débit des autres.
+type ipLimiter struct {
+	mu       sync.Mutex
+	capacity int
+	per      time.Duration
+	now      func() time.Time
+	buckets  map[string]*ipBucket
+}
+
+// ipBucket est le seau d'une adresse et l'instant de sa dernière requête, pour l'élaguer quand il devient inactif.
+type ipBucket struct {
+	bucket *tokenBucket
+	seen   time.Time
+}
+
+// ipLimiterPruneAt est le nombre de seaux au-delà duquel les seaux inactifs sont retirés.
+const ipLimiterPruneAt = 1024
+
+// newIPLimiter crée un limiteur de capacity requêtes par période per, par clé.
+func newIPLimiter(capacity int, per time.Duration, now func() time.Time) *ipLimiter {
+	return &ipLimiter{capacity: capacity, per: per, now: now, buckets: map[string]*ipBucket{}}
+}
+
+// allow consomme un jeton pour la clé key. Faux signifie que la requête doit être refusée (429).
+func (l *ipLimiter) allow(key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	now := l.now()
+	if len(l.buckets) >= ipLimiterPruneAt {
+		// Un seau inactif depuis une période complète est plein : le retirer ne change aucune décision.
+		for k, b := range l.buckets {
+			if now.Sub(b.seen) >= l.per {
+				delete(l.buckets, k)
+			}
+		}
+	}
+	b, ok := l.buckets[key]
+	if !ok {
+		b = &ipBucket{bucket: newTokenBucket(l.capacity, l.per, l.now)}
+		l.buckets[key] = b
+	}
+	b.seen = now
+	return b.bucket.allow()
+}

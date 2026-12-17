@@ -3,6 +3,7 @@ module github.com/SimBienvenueHoulBoumi/devzone-sentinel
 go 1.26.2
 
 require (
+	github.com/coder/websocket v1.8.16
 	k8s.io/api v0.37.4
 	k8s.io/apimachinery v0.37.4
 	k8s.io/client-go v0.37.4
