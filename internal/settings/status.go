@@ -92,6 +92,9 @@ func (s *Service) checkGitOps(ctx context.Context, snap Snapshot) CheckResult {
 	if err != nil {
 		s.log.Debug("contrôle du dépôt GitOps en échec", "err", err)
 		switch {
+		case errors.Is(err, deploy.ErrTokenMismatch):
+			// Aucune requête n'est partie : le jeton n'est pas autorisé vers cet hôte.
+			return CheckResult{Message: "Jeton à saisir à nouveau"}
 		case errors.Is(err, deploy.ErrNotFound):
 			return CheckResult{Message: fmt.Sprintf("branche « %s » introuvable dans le dépôt", g.Branch)}
 		case errors.Is(err, deploy.ErrUnavailable):
@@ -113,7 +116,8 @@ func (s *Service) checkRegistry(ctx context.Context, baseURL string) CheckResult
 	if err != nil {
 		return CheckResult{Message: "registre Harbor injoignable"}
 	}
-	client := &http.Client{Timeout: checkTimeout}
+	// Pas de suivi de redirection : une 3xx donne un échec, jamais un appel vers un autre hôte.
+	client := &http.Client{Timeout: checkTimeout, CheckRedirect: deploy.NoRedirect}
 	resp, err := client.Do(req)
 	if err != nil {
 		s.log.Debug("contrôle du registre en échec", "err", err)

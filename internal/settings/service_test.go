@@ -363,7 +363,7 @@ func TestStatusAllOK(t *testing.T) {
 		Registry: Registry{URL: harbor.URL, Project: "apps"},
 		Repair:   Repair{Mode: ModeDryRun},
 	})
-	f.store.SetToken(testToken)
+	f.store.SetToken(testToken, "gitlab.devzone.internal")
 	f.svc.git = &fakeGit{}
 	f.svc.dyn = dynamicfake.NewSimpleDynamicClient(runtime.NewScheme(), appSetObject())
 
@@ -391,7 +391,7 @@ func TestStatusFailures(t *testing.T) {
 		Registry: Registry{URL: harbor.URL, Project: "apps"},
 		Repair:   Repair{Mode: ModeDryRun},
 	})
-	f.store.SetToken(testToken)
+	f.store.SetToken(testToken, "gitlab.devzone.internal")
 	f.svc.git = &fakeGit{probeErr: deploy.ErrNotFound}
 	// Pas d'ApplicationSet dans le client factice : le contrôle doit signaler son absence.
 	f.svc.dyn = dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())

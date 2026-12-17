@@ -36,26 +36,33 @@ type GitProbe interface {
 	TokenExpiry(ctx context.Context) (*time.Time, error)
 }
 
+// hostAllowMessage est le message de refus d'un hôte hors de la liste autorisée.
+const hostAllowMessage = "Hôte non autorisé"
+
 // Options porte les noms d'objets et le namespace, lus depuis SETTINGS_CONFIGMAP, SETTINGS_SECRET et POD_NAMESPACE.
+// AllowedHosts vient de SETTINGS_ALLOWED_HOSTS ; vide, seuls les hôtes des valeurs initiales sont admis.
 type Options struct {
 	Namespace     string
 	ConfigMapName string
 	SecretName    string
+	AllowedHosts  []string
 }
 
 // Service lit et écrit les réglages dans la ConfigMap et le Secret nommés, et tient le magasin à jour.
 // Le RBAC n'autorise que ces deux objets : le service ne crée jamais rien et n'accède à rien d'autre.
 type Service struct {
-	client kubernetes.Interface
-	dyn    dynamic.Interface
-	opt    Options
-	store  *Store
-	git    GitProbe
-	bus    events.Publisher
-	log    *slog.Logger
+	client  kubernetes.Interface
+	dyn     dynamic.Interface
+	opt     Options
+	store   *Store
+	git     GitProbe
+	bus     events.Publisher
+	log     *slog.Logger
+	allowed map[string]bool
 }
 
 // NewService crée le service. bus peut être nil ; git et dyn aussi, ce qui rend les contrôles d'état « non configuré ».
+// La liste des hôtes admis est figée ici : SETTINGS_ALLOWED_HOSTS si elle est posée, sinon les hôtes des valeurs initiales.
 func NewService(client kubernetes.Interface, dyn dynamic.Interface, opt Options, store *Store, git GitProbe, bus events.Publisher, log *slog.Logger) *Service {
 	if opt.ConfigMapName == "" {
 		opt.ConfigMapName = ConfigMapName
@@ -66,7 +73,18 @@ func NewService(client kubernetes.Interface, dyn dynamic.Interface, opt Options,
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{client: client, dyn: dyn, opt: opt, store: store, git: git, bus: bus, log: log}
+	allowed := map[string]bool{}
+	if len(opt.AllowedHosts) > 0 {
+		for _, h := range opt.AllowedHosts {
+			allowed[strings.ToLower(strings.TrimSpace(h))] = true
+		}
+	} else {
+		initial := store.Snapshot().Settings
+		allowed[deploy.HostOf(initial.GitOps.URL)] = true
+		allowed[deploy.HostOf(initial.Registry.URL)] = true
+	}
+	delete(allowed, "")
+	return &Service{client: client, dyn: dyn, opt: opt, store: store, git: git, bus: bus, log: log, allowed: allowed}
 }
 
 // View est la forme renvoyée par GET /api/settings. Le jeton n'y figure que par sa présence et son expiration.
@@ -138,23 +156,54 @@ func (s *Service) RegistryPrefix() string {
 // GitLabConnection renvoie la connexion GitLab courante : URL, projet, branche et jeton.
 // Pourquoi une fonction de paquet : le client GitLab la lit sans dépendre du service, qui dépend lui-même du client.
 func GitLabConnection(st *Store) deploy.Connection {
-	snap := st.Snapshot()
+	settings, token, tokenHost := st.gitlabState()
 	return deploy.Connection{
-		BaseURL: snap.Settings.GitOps.URL,
-		Project: snap.Settings.GitOps.Project,
-		Branch:  snap.Settings.GitOps.Branch,
-		Token:   st.Token(),
+		BaseURL:   settings.GitOps.URL,
+		Project:   settings.GitOps.Project,
+		Branch:    settings.GitOps.Branch,
+		Token:     token,
+		TokenHost: tokenHost,
 	}
+}
+
+// checkAllowedHosts refuse, par un champ, toute URL dont l'hôte n'est pas dans la liste admise.
+// Pourquoi : une URL arbitraire recevrait des appels sortants (et le jeton, pour GitLab).
+func (s *Service) checkAllowedHosts(values map[string]string) []FieldError {
+	var errs []FieldError
+	for _, key := range []string{KeyGitOpsURL, KeyRegistryURL} {
+		if v, ok := values[key]; ok && !s.allowed[deploy.HostOf(v)] {
+			errs = append(errs, FieldError{Field: key, Message: hostAllowMessage})
+		}
+	}
+	return errs
+}
+
+// hostChanged indique si la mise à jour change l'hôte de gitops.url. La comparaison ignore la casse.
+func hostChanged(values map[string]string, currentURL string) bool {
+	v, ok := values[KeyGitOpsURL]
+	return ok && deploy.HostOf(v) != deploy.HostOf(currentURL)
 }
 
 // Update applique une mise à jour partielle des clés du contrat. Il renvoie les champs refusés (sans écrire),
 // ErrConflict si la ConfigMap a changé entre la lecture et l'écriture, ou ErrUnavailable si elle est absente.
+// Si l'hôte de gitops.url change, le jeton GitLab est effacé d'abord : il ne doit pas suivre le dépôt vers un autre hôte.
 func (s *Service) Update(ctx context.Context, actor string, values map[string]string) ([]FieldError, error) {
 	if fe := ValidateValues(values); len(fe) > 0 {
 		return fe, nil
 	}
+	if fe := s.checkAllowedHosts(values); len(fe) > 0 {
+		return fe, nil
+	}
 	if len(values) == 0 {
 		return nil, nil
+	}
+	cur := s.store.Snapshot()
+	clearToken := cur.TokenPresent && hostChanged(values, cur.Settings.GitOps.URL)
+	// Le jeton est effacé avant la ConfigMap : en cas d'échec ultérieur, le plus sûr est qu'il manque.
+	if clearToken {
+		if err := s.clearToken(ctx); err != nil {
+			return nil, err
+		}
 	}
 	cms := s.client.CoreV1().ConfigMaps(s.opt.Namespace)
 	cm, err := cms.Get(ctx, s.opt.ConfigMapName, metav1.GetOptions{})
@@ -178,17 +227,42 @@ func (s *Service) Update(ctx context.Context, actor string, values map[string]st
 	}
 	s.store.SetSettings(next)
 	fields := sortedKeys(values)
+	msg := fmt.Sprintf("réglages modifiés : %s (par %s)", strings.Join(fields, ", "), actor)
 	s.log.Info("réglages modifiés", "champs", strings.Join(fields, ","), "auteur", actor)
-	s.publish(fmt.Sprintf("réglages modifiés : %s (par %s)", strings.Join(fields, ", "), actor))
+	if clearToken {
+		s.log.Info("jeton GitLab effacé : hôte modifié", "champ", TokenKey, "auteur", actor)
+		msg += " ; jeton GitLab effacé (hôte modifié)"
+	}
+	s.publish(msg)
 	return nil, nil
 }
 
-// SetToken écrit le jeton GitLab dans le Secret, puis tente de lire son expiration (meilleur effort, 5 s).
+// clearToken vide le jeton et son hôte dans le Secret, puis dans le magasin. Aucune valeur n'est journalisée.
+func (s *Service) clearToken(ctx context.Context) error {
+	secs := s.client.CoreV1().Secrets(s.opt.Namespace)
+	sec, err := secs.Get(ctx, s.opt.SecretName, metav1.GetOptions{})
+	if err != nil {
+		return s.mapWriteErr(err, "lecture du Secret de réglages")
+	}
+	if sec.Data == nil {
+		sec.Data = map[string][]byte{}
+	}
+	sec.Data[TokenKey] = []byte{}
+	delete(sec.Data, TokenHostKey)
+	if _, err := secs.Update(ctx, sec, metav1.UpdateOptions{}); err != nil {
+		return s.mapWriteErr(err, "écriture du Secret de réglages")
+	}
+	s.store.SetToken("", "")
+	return nil
+}
+
+// SetToken écrit le jeton GitLab et l'hôte de gitops.url courant dans le Secret, puis tente de lire son expiration (meilleur effort, 5 s).
 // Le jeton n'est jamais journalisé ni renvoyé : seuls le champ et l'auteur apparaissent dans les journaux.
 func (s *Service) SetToken(ctx context.Context, actor, token string) (TokenStatus, []FieldError, error) {
 	if fe := ValidateToken(token); len(fe) > 0 {
 		return TokenStatus{}, fe, nil
 	}
+	host := deploy.HostOf(s.store.Snapshot().Settings.GitOps.URL)
 	secs := s.client.CoreV1().Secrets(s.opt.Namespace)
 	sec, err := secs.Get(ctx, s.opt.SecretName, metav1.GetOptions{})
 	if err != nil {
@@ -198,10 +272,11 @@ func (s *Service) SetToken(ctx context.Context, actor, token string) (TokenStatu
 		sec.Data = map[string][]byte{}
 	}
 	sec.Data[TokenKey] = []byte(token)
+	sec.Data[TokenHostKey] = []byte(host)
 	if _, err := secs.Update(ctx, sec, metav1.UpdateOptions{}); err != nil {
 		return TokenStatus{}, nil, s.mapWriteErr(err, "écriture du Secret de réglages")
 	}
-	s.store.SetToken(token)
+	s.store.SetToken(token, host)
 	s.refreshExpiry(ctx)
 	s.log.Info("jeton GitLab mis à jour", "champ", TokenKey, "auteur", actor)
 	s.publish("jeton GitLab mis à jour (par " + actor + ")")
@@ -313,7 +388,7 @@ func (s *Service) applyConfigMap(data map[string]string) {
 
 // applySecret charge le jeton depuis le Secret. Un Secret vide efface le jeton.
 func (s *Service) applySecret(data map[string][]byte) {
-	s.store.SetToken(string(data[TokenKey]))
+	s.store.SetToken(string(data[TokenKey]), string(data[TokenHostKey]))
 }
 
 // mapWriteErr traduit une erreur de l'API Kubernetes en erreur de service. Le détail reste dans les journaux.
