@@ -22,9 +22,9 @@ la normale disparaisse après un délai d'une semaine ; une alerte encore ouvert
 - **Événements isolés** (`info`, `repair`, `deployment`, `settings`, et une fin sans alerte devant elle) : résolus
   par nature, supprimés quand ils ont plus que le délai (validé par l'utilisateur).
 - **Application supprimée pendant qu'elle est en erreur** : la sentinelle publie `app_recovered` avec le message
-  « <Kind> supprimé », ce qui clôt l'alerte (délai de 7 jours à partir de la suppression) ; l'application est
+  « <Kind> supprimé », ce qui clôt l'alerte (le délai court à partir de la suppression) ; l'application est
   retirée du magasin d'états. Aujourd'hui, la suppression n'émet rien et l'alerte reste ouverte pour toujours.
-- Historique des réparations (`/api/history`, en mémoire) : mêmes 7 jours, appliqués à `Entries`.
+- Historique des réparations (`/api/history`, en mémoire) : même délai, appliqué à `Entries`.
 
 ## Conception
 
