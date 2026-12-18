@@ -229,6 +229,9 @@ func TestLoadActivityInvalid(t *testing.T) {
 	for _, tc := range []struct{ key, value string }{
 		{"ACTIVITY_RETENTION_DAYS", "abc"},
 		{"ACTIVITY_PRUNE_INTERVAL", "often"},
+		{"ACTIVITY_PRUNE_INTERVAL", "0s"},
+		{"ACTIVITY_PRUNE_INTERVAL", "-1m"},
+		{"ACTIVITY_RETENTION_DAYS", "-1"},
 	} {
 		clearConfigEnv(t)
 		t.Setenv(tc.key, tc.value)

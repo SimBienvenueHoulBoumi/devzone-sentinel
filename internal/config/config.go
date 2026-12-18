@@ -140,6 +140,13 @@ func Load() (Config, error) {
 	if cfg.ActivityPruneInterval, err = durationEnv("ACTIVITY_PRUNE_INTERVAL", cfg.ActivityPruneInterval); err != nil {
 		return Config{}, err
 	}
+	// Pourquoi refuser : un intervalle nul ferait paniquer le ménage au démarrage, un délai négatif n'a pas de sens.
+	if cfg.ActivityPruneInterval <= 0 {
+		return Config{}, fmt.Errorf("ACTIVITY_PRUNE_INTERVAL: must be positive, got %s", cfg.ActivityPruneInterval)
+	}
+	if cfg.ActivityRetentionDays < 0 {
+		return Config{}, fmt.Errorf("ACTIVITY_RETENTION_DAYS: must be 0 or more, got %d", cfg.ActivityRetentionDays)
+	}
 	cfg.EventsToken = os.Getenv("EVENTS_TOKEN")
 
 	// Déploiement : le jeton GitLab n'est lu qu'à l'écriture (fichier), seule sa position est configurée ici.
