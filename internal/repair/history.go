@@ -78,3 +78,22 @@ func (h *History) Entries() []Entry {
 	}
 	return out
 }
+
+// Prune removes entries older than retention and returns how many were removed. A zero retention keeps everything.
+// Pourquoi le même délai que l'activité : une réparation ancienne n'aide plus à comprendre l'état actuel.
+func (h *History) Prune(retention time.Duration, now time.Time) int {
+	if retention <= 0 {
+		return 0
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	kept := h.entries[:0]
+	for _, e := range h.entries {
+		if now.Sub(e.Time) <= retention {
+			kept = append(kept, e)
+		}
+	}
+	removed := len(h.entries) - len(kept)
+	h.entries = kept
+	return removed
+}

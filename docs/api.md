@@ -177,6 +177,12 @@ Chaque événement a la forme suivante :
 - `subject` : cible de l'événement (nœud, ou `namespace/application`) ;
 - `message` : texte lisible.
 
+**Ménage.** Les activités résolues depuis plus que le délai `activity.retentionDays` (7 jours par défaut, voir
+`/api/settings`) ne sont plus servies : une alerte (`app_unhealthy`, `saturation_start`) part avec sa fin
+(`app_recovered`, `saturation_end`) quand la fin a passé le délai ; un événement isolé part quand il a passé le
+délai. Une alerte encore ouverte n'est jamais retirée. Une application supprimée pendant qu'elle est en erreur
+reçoit un `app_recovered` au message « <Kind> supprimé ».
+
 Requête : `GET /api/events?limit=5`
 
 Réponse :
@@ -557,6 +563,7 @@ Clés de la ConfigMap (contrat avec l'infrastructure) :
 | `registry.url` | URL `https://` de Harbor, sans chemin |
 | `registry.project` | projet Harbor des applications |
 | `repair.mode` | `dry-run` (aucune mutation) ou `active` |
+| `activity.retentionDays` | délai de conservation des activités résolues, en jours : `0` (ne jamais supprimer) à `3650` |
 
 Le préfixe d'image accepté par `POST /api/deployments` devient `<hôte de registry.url>/<registry.project>/`.
 
@@ -569,6 +576,7 @@ Réponse (200) :
   "gitops": {"url": "https://gitlab.devzone.internal", "branch": "main", "project": "plateforme/deploiements"},
   "registry": {"url": "https://harbor.devzone.internal", "project": "apps"},
   "repair": {"mode": "dry-run"},
+  "activity": {"retentionDays": 7},
   "secrets": {"gitlabToken": {"present": true, "expiresAt": "2027-03-01T00:00:00Z"}}
 }
 ```

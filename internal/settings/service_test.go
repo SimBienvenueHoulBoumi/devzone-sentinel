@@ -420,3 +420,29 @@ func TestStatusWithoutToken(t *testing.T) {
 		t.Fatalf("gitops = %+v", st.GitOps)
 	}
 }
+
+// TestHotReloadActivityRetention vérifie la prise en compte du délai modifié dans la ConfigMap,
+// et qu'une valeur invalide est ignorée en gardant la précédente.
+func TestHotReloadActivityRetention(t *testing.T) {
+	f := newFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go f.svc.Run(ctx)
+
+	update := func(v string) {
+		t.Helper()
+		cm, _ := f.client.CoreV1().ConfigMaps(testNS).Get(ctx, ConfigMapName, metav1.GetOptions{})
+		cm.Data[KeyActivityRetention] = v
+		if _, err := f.client.CoreV1().ConfigMaps(testNS).Update(ctx, cm, metav1.UpdateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	update("30")
+	waitFor(t, func() bool { return f.store.Snapshot().Settings.Activity.RetentionDays == 30 }, "délai à 30 jours")
+
+	update("abc")
+	waitFor(t, func() bool { return strings.Contains(f.logs.String(), KeyActivityRetention) }, "avertissement de valeur invalide")
+	if got := f.store.Snapshot().Settings.Activity.RetentionDays; got != 30 {
+		t.Fatalf("RetentionDays = %d après une valeur invalide, want 30", got)
+	}
+}

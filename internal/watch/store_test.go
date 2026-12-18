@@ -65,3 +65,20 @@ func TestStoreConcurrentAccess(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestStoreDelete(t *testing.T) {
+	s := NewStore()
+	key := AppKey{Kind: KindDeployment, Namespace: "shop", Name: "api"}
+	s.Update(AppState{Key: key, Reason: ReasonCrashLoopBackOff})
+
+	prev, ok := s.Delete(key)
+	if !ok || prev.Reason != ReasonCrashLoopBackOff {
+		t.Fatalf("Delete = %+v, %v ; veut l'état précédent", prev, ok)
+	}
+	if _, ok := s.Get(key); ok {
+		t.Fatal("clé encore présente après Delete")
+	}
+	if _, ok := s.Delete(key); ok {
+		t.Fatal("second Delete : veut false")
+	}
+}

@@ -92,6 +92,7 @@ type View struct {
 	GitOps   ViewGitOps   `json:"gitops"`
 	Registry ViewRegistry `json:"registry"`
 	Repair   ViewRepair   `json:"repair"`
+	Activity ViewActivity `json:"activity"`
 	Secrets  ViewSecrets  `json:"secrets"`
 }
 
@@ -113,6 +114,11 @@ type ViewRepair struct {
 	Mode string `json:"mode"`
 }
 
+// ViewActivity est le délai de conservation tel qu'affiché (0 : ne jamais supprimer).
+type ViewActivity struct {
+	RetentionDays int `json:"retentionDays"`
+}
+
 // ViewSecrets regroupe les secrets, réduits à leur état.
 type ViewSecrets struct {
 	GitLabToken TokenStatus `json:"gitlabToken"`
@@ -131,6 +137,7 @@ func NewView(snap Snapshot) View {
 		GitOps:   ViewGitOps{URL: s.GitOps.URL, Branch: s.GitOps.Branch, Project: s.GitOps.Project},
 		Registry: ViewRegistry{URL: s.Registry.URL, Project: s.Registry.Project},
 		Repair:   ViewRepair{Mode: s.Repair.Mode},
+		Activity: ViewActivity{RetentionDays: s.Activity.RetentionDays},
 		Secrets: ViewSecrets{GitLabToken: TokenStatus{
 			Present:   snap.TokenPresent,
 			ExpiresAt: snap.TokenExpiresAt,

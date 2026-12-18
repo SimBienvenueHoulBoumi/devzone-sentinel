@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/tools/cache"
 
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/events"
 )
@@ -107,5 +108,50 @@ func TestWatchWithoutPublisherDoesNotPanic(t *testing.T) {
 	w.apply(appState("api", ReasonCrashLoopBackOff, false))
 	if _, ok := store.Get(appState("api", "", false).Key); !ok {
 		t.Fatalf("l'état doit être enregistré même sans bus")
+	}
+}
+
+func TestWatchDeletedUnhealthyAppPublishesRecovered(t *testing.T) {
+	w, store, pub := newEventsWatcher(t)
+	w.apply(appState("api", ReasonCrashLoopBackOff, false))
+
+	w.onDelete(deployment("shop", "api", 1, 1))
+
+	got := pub.all()
+	if len(got) != 2 {
+		t.Fatalf("événements=%+v, veut app_unhealthy puis app_recovered", got)
+	}
+	last := got[1]
+	if last.Kind != events.KindAppRecovered || last.Severity != events.SeverityInfo ||
+		last.Subject != "shop/api" || last.Message != "Deployment supprimé" {
+		t.Fatalf("événement=%+v, veut app_recovered info « Deployment supprimé » sur shop/api", last)
+	}
+	if _, ok := store.Get(AppKey{Kind: KindDeployment, Namespace: "shop", Name: "api"}); ok {
+		t.Fatal("application supprimée encore dans le magasin")
+	}
+}
+
+func TestWatchDeletedHealthyAppPublishesNothing(t *testing.T) {
+	w, store, pub := newEventsWatcher(t)
+	w.apply(appState("api", "", true))
+
+	w.onDelete(deployment("shop", "api", 1, 1))
+
+	if got := pub.all(); len(got) != 0 {
+		t.Fatalf("événements=%+v, veut aucun", got)
+	}
+	if _, ok := store.Get(AppKey{Kind: KindDeployment, Namespace: "shop", Name: "api"}); ok {
+		t.Fatal("application supprimée encore dans le magasin")
+	}
+}
+
+func TestWatchDeletedTombstone(t *testing.T) {
+	w, _, pub := newEventsWatcher(t)
+	w.apply(appState("api", ReasonCrashLoopBackOff, false))
+
+	w.onDelete(cache.DeletedFinalStateUnknown{Key: "shop/api", Obj: deployment("shop", "api", 1, 1)})
+
+	if got := pub.all(); len(got) != 2 || got[1].Kind != events.KindAppRecovered {
+		t.Fatalf("événements=%+v, veut app_recovered après une suppression vue en différé", got)
 	}
 }
