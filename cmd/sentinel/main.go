@@ -13,6 +13,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/activity"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/api"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/clusters"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/config"
@@ -153,6 +154,11 @@ func main() {
 	go rep.Run(ctx, transitions)
 	// Rechargement à chaud : ConfigMap et Secret sont suivis par des informers filtrés sur leur nom.
 	go settingsSvc.Run(ctx)
+	// Ménage de l'activité : retire ce qui est résolu depuis plus que le délai réglé (relu à chaque passage).
+	pruner := activity.NewPruner(bus, history,
+		func() int { return settingsStore.Snapshot().Settings.Activity.RetentionDays },
+		cfg.ActivityPruneInterval, eventsPersister.Save, logger)
+	go pruner.Run(ctx)
 	// Balayage des agents : publie l'injoignabilité des clusters qui ne donnent plus signe de vie.
 	go clusterRegistry.Run(ctx)
 

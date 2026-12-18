@@ -28,6 +28,16 @@ func (s *Store) Update(state AppState) bool {
 	return !stateEqual(prev, state)
 }
 
+// Delete removes the state for a key and returns it.
+// Pourquoi rendre l'état : l'appelant doit savoir si l'application supprimée était en erreur pour clore son alerte.
+func (s *Store) Delete(key AppKey) (AppState, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	prev, ok := s.items[key]
+	delete(s.items, key)
+	return prev, ok
+}
+
 // Get returns the state for a key.
 func (s *Store) Get(key AppKey) (AppState, bool) {
 	s.mu.RLock()

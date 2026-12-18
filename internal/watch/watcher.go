@@ -72,17 +72,17 @@ func NewWatcher(client kubernetes.Interface, store *Store, notReadyAfter time.Du
 	factory.Apps().V1().Deployments().Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
 		AddFunc:    func(obj any) { w.onDeployment(obj) },
 		UpdateFunc: func(_, obj any) { w.onDeployment(obj) },
-		DeleteFunc: func(obj any) { w.onDeployment(obj) },
+		DeleteFunc: func(obj any) { w.onDelete(obj) },
 	})
 	factory.Apps().V1().StatefulSets().Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
 		AddFunc:    func(obj any) { w.onStatefulSet(obj) },
 		UpdateFunc: func(_, obj any) { w.onStatefulSet(obj) },
-		DeleteFunc: func(obj any) { w.onStatefulSet(obj) },
+		DeleteFunc: func(obj any) { w.onDelete(obj) },
 	})
 	factory.Apps().V1().DaemonSets().Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
 		AddFunc:    func(obj any) { w.onDaemonSet(obj) },
 		UpdateFunc: func(_, obj any) { w.onDaemonSet(obj) },
-		DeleteFunc: func(obj any) { w.onDaemonSet(obj) },
+		DeleteFunc: func(obj any) { w.onDelete(obj) },
 	})
 	factory.Core().V1().Pods().Informer().AddEventHandler(handler)
 	// Ingress informer is started by the factory; #4 reads it via IngressLister.
@@ -141,6 +141,32 @@ func (w *Watcher) syncAll() {
 	for _, d := range dss {
 		w.evaluateDaemonSet(d)
 	}
+}
+
+// onDelete retire une application supprimée du magasin et clôt son alerte si elle était en erreur.
+// Pourquoi : sans fin publiée, l'alerte d'une application supprimée resterait ouverte pour toujours
+// (et ne serait jamais retirée par le ménage de l'activité).
+func (w *Watcher) onDelete(obj any) {
+	if tomb, ok := obj.(cache.DeletedFinalStateUnknown); ok {
+		obj = tomb.Obj
+	}
+	key, _, _, _, _ := appInfo(obj)
+	if key == (AppKey{}) {
+		return
+	}
+	w.applyMu.Lock()
+	defer w.applyMu.Unlock()
+	prev, had := w.store.Delete(key)
+	if !had || prev.Healthy || w.events == nil {
+		return
+	}
+	w.events.Publish(events.Event{
+		Source:   events.SourceSentinel,
+		Kind:     events.KindAppRecovered,
+		Severity: events.SeverityInfo,
+		Subject:  key.Namespace + "/" + key.Name,
+		Message:  string(key.Kind) + " supprimé",
+	})
 }
 
 func (w *Watcher) onDeployment(obj any) {

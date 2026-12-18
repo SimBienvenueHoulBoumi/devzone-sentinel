@@ -51,6 +51,11 @@ type Config struct {
 	DeployDomain string
 	// ClusterName est le nom logique du cluster affiché par la console.
 	ClusterName string
+	// ActivityRetentionDays est le délai initial de conservation des activités résolues (0 : ne jamais supprimer),
+	// tant que la ConfigMap de réglages ne fixe pas activity.retentionDays.
+	ActivityRetentionDays int
+	// ActivityPruneInterval est la période du ménage de l'activité.
+	ActivityPruneInterval time.Duration
 }
 
 // Load reads configuration from environment variables.
@@ -67,11 +72,14 @@ func Load() (Config, error) {
 		MetricsRetention:  24 * time.Hour,
 		SaturationPercent: 90,
 		SaturationSamples: 3,
-		DeployRegistry:    "harbor.devzone.internal/",
-		DeployNamespaces:  []string{"devzone-apps"},
-		DeployRoles:       []string{"portail"},
-		DeployDomain:      "devzone.internal",
-		ClusterName:       "devzone",
+		// Une semaine : au-delà, une activité résolue n'apporte plus rien (choix de l'utilisateur, réglable).
+		ActivityRetentionDays: 7,
+		ActivityPruneInterval: time.Hour,
+		DeployRegistry:        "harbor.devzone.internal/",
+		DeployNamespaces:      []string{"devzone-apps"},
+		DeployRoles:           []string{"portail"},
+		DeployDomain:          "devzone.internal",
+		ClusterName:           "devzone",
 	}
 
 	var err error
@@ -126,6 +134,19 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("SATURATION_SAMPLES must be >= 1, got %d", cfg.SaturationSamples)
 	}
 	// Le jeton vient d'un secret : il n'est jamais journalisé, seulement lu ici.
+	if cfg.ActivityRetentionDays, err = intEnv("ACTIVITY_RETENTION_DAYS", cfg.ActivityRetentionDays); err != nil {
+		return Config{}, err
+	}
+	if cfg.ActivityPruneInterval, err = durationEnv("ACTIVITY_PRUNE_INTERVAL", cfg.ActivityPruneInterval); err != nil {
+		return Config{}, err
+	}
+	// Pourquoi refuser : un intervalle nul ferait paniquer le ménage au démarrage, un délai négatif n'a pas de sens.
+	if cfg.ActivityPruneInterval <= 0 {
+		return Config{}, fmt.Errorf("ACTIVITY_PRUNE_INTERVAL: must be positive, got %s", cfg.ActivityPruneInterval)
+	}
+	if cfg.ActivityRetentionDays < 0 {
+		return Config{}, fmt.Errorf("ACTIVITY_RETENTION_DAYS: must be 0 or more, got %d", cfg.ActivityRetentionDays)
+	}
 	cfg.EventsToken = os.Getenv("EVENTS_TOKEN")
 
 	// Déploiement : le jeton GitLab n'est lu qu'à l'écriture (fichier), seule sa position est configurée ici.

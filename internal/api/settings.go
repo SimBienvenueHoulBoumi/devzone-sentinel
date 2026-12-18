@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/settings"
 )
@@ -32,10 +33,16 @@ type repairPatch struct {
 }
 
 // settingsPatch est le corps de PUT /api/settings.
+// activityPatch porte le délai de conservation ; un entier JSON, converti en chaîne pour la ConfigMap.
+type activityPatch struct {
+	RetentionDays *int `json:"retentionDays"`
+}
+
 type settingsPatch struct {
 	GitOps   *gitopsPatch   `json:"gitops"`
 	Registry *registryPatch `json:"registry"`
 	Repair   *repairPatch   `json:"repair"`
+	Activity *activityPatch `json:"activity"`
 }
 
 // values convertit la mise à jour en clés du contrat (« gitops.url », …).
@@ -57,6 +64,9 @@ func (p settingsPatch) values() map[string]string {
 	}
 	if p.Repair != nil {
 		set(settings.KeyRepairMode, p.Repair.Mode)
+	}
+	if p.Activity != nil && p.Activity.RetentionDays != nil {
+		out[settings.KeyActivityRetention] = strconv.Itoa(*p.Activity.RetentionDays)
 	}
 	return out
 }
