@@ -35,22 +35,22 @@ func assertKept(t *testing.T, got []Event, want ...string) {
 	}
 }
 
-func TestPrune_PaireResolueAncienne(t *testing.T) {
+func TestPruneResolvedPairOld(t *testing.T) {
 	evs := []Event{daysAgo(10, KindAppUnhealthy, "a/x"), daysAgo(8, KindAppRecovered, "a/x")}
 	assertKept(t, Prune(evs, fixedNow, week))
 }
 
-func TestPrune_PaireResolueRecente(t *testing.T) {
+func TestPruneResolvedPairRecent(t *testing.T) {
 	evs := []Event{daysAgo(10, KindAppUnhealthy, "a/x"), daysAgo(2, KindAppRecovered, "a/x")}
 	assertKept(t, Prune(evs, fixedNow, week), "app_unhealthy:a/x", "app_recovered:a/x")
 }
 
-func TestPrune_AlerteOuverteJamaisRetiree(t *testing.T) {
+func TestPruneOpenAlertNeverRemoved(t *testing.T) {
 	evs := []Event{daysAgo(400, KindAppUnhealthy, "a/x")}
 	assertKept(t, Prune(evs, fixedNow, week), "app_unhealthy:a/x")
 }
 
-func TestPrune_AlerteRouverte(t *testing.T) {
+func TestPruneReopenedAlert(t *testing.T) {
 	evs := []Event{
 		daysAgo(20, KindAppUnhealthy, "a/x"),
 		daysAgo(15, KindAppRecovered, "a/x"),
@@ -59,12 +59,12 @@ func TestPrune_AlerteRouverte(t *testing.T) {
 	assertKept(t, Prune(evs, fixedNow, week), "app_unhealthy:a/x")
 }
 
-func TestPrune_SujetsIndependants(t *testing.T) {
+func TestPruneIndependentSubjects(t *testing.T) {
 	evs := []Event{daysAgo(10, KindAppUnhealthy, "a/x"), daysAgo(8, KindAppRecovered, "b/y")}
 	assertKept(t, Prune(evs, fixedNow, week), "app_unhealthy:a/x")
 }
 
-func TestPrune_IsolesSelonAge(t *testing.T) {
+func TestPruneStandaloneByAge(t *testing.T) {
 	evs := []Event{
 		daysAgo(30, KindRepair, "a/x"),
 		daysAgo(8, KindInfo, "probe"),
@@ -73,20 +73,20 @@ func TestPrune_IsolesSelonAge(t *testing.T) {
 	assertKept(t, Prune(evs, fixedNow, week), "deployment:app")
 }
 
-func TestPrune_SaturationPaire(t *testing.T) {
+func TestPruneSaturationPair(t *testing.T) {
 	evs := []Event{daysAgo(9, KindSaturationStart, "node"), daysAgo(8, KindSaturationEnd, "node")}
 	assertKept(t, Prune(evs, fixedNow, week))
 }
 
-func TestPrune_DelaiZero(t *testing.T) {
-	evs := []Event{daysAgo(365, KindInfo, "vieux"), daysAgo(400, KindAppUnhealthy, "a/x")}
-	assertKept(t, Prune(evs, fixedNow, 0), "info:vieux", "app_unhealthy:a/x")
+func TestPruneZeroRetention(t *testing.T) {
+	evs := []Event{daysAgo(365, KindInfo, "old"), daysAgo(400, KindAppUnhealthy, "a/x")}
+	assertKept(t, Prune(evs, fixedNow, 0), "info:old", "app_unhealthy:a/x")
 }
 
 func TestBusPrune(t *testing.T) {
 	b := newTestBus(10)
-	b.Publish(daysAgo(30, KindInfo, "vieux-1"))
-	b.Publish(daysAgo(20, KindInfo, "vieux-2"))
+	b.Publish(daysAgo(30, KindInfo, "old-1"))
+	b.Publish(daysAgo(20, KindInfo, "old-2"))
 	kept := b.Publish(daysAgo(1, KindInfo, "recent"))
 
 	if n := b.Prune(week); n != 2 {
