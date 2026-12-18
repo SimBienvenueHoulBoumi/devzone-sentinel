@@ -187,7 +187,53 @@ func clearConfigEnv(t *testing.T) {
 		"SATURATION_PERCENT",
 		"SATURATION_SAMPLES",
 		"EVENTS_TOKEN",
+		"ACTIVITY_RETENTION_DAYS",
+		"ACTIVITY_PRUNE_INTERVAL",
 	} {
 		t.Setenv(k, "")
+	}
+}
+
+// TestLoadActivityDefaults vérifie le délai de conservation par défaut (7 jours) et la fréquence du ménage (1 h).
+func TestLoadActivityDefaults(t *testing.T) {
+	clearConfigEnv(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() unexpected error: %v", err)
+	}
+	if cfg.ActivityRetentionDays != 7 {
+		t.Errorf("ActivityRetentionDays = %d, want 7", cfg.ActivityRetentionDays)
+	}
+	if cfg.ActivityPruneInterval != time.Hour {
+		t.Errorf("ActivityPruneInterval = %v, want 1h", cfg.ActivityPruneInterval)
+	}
+}
+
+func TestLoadActivityFromEnv(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("ACTIVITY_RETENTION_DAYS", "30")
+	t.Setenv("ACTIVITY_PRUNE_INTERVAL", "15m")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() unexpected error: %v", err)
+	}
+	if cfg.ActivityRetentionDays != 30 {
+		t.Errorf("ActivityRetentionDays = %d, want 30", cfg.ActivityRetentionDays)
+	}
+	if cfg.ActivityPruneInterval != 15*time.Minute {
+		t.Errorf("ActivityPruneInterval = %v, want 15m", cfg.ActivityPruneInterval)
+	}
+}
+
+func TestLoadActivityInvalid(t *testing.T) {
+	for _, tc := range []struct{ key, value string }{
+		{"ACTIVITY_RETENTION_DAYS", "abc"},
+		{"ACTIVITY_PRUNE_INTERVAL", "often"},
+	} {
+		clearConfigEnv(t)
+		t.Setenv(tc.key, tc.value)
+		if _, err := Load(); err == nil {
+			t.Errorf("Load() with %s=%q: expected error", tc.key, tc.value)
+		}
 	}
 }

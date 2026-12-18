@@ -5,6 +5,7 @@ package settings
 
 import (
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/config"
@@ -26,6 +27,8 @@ const (
 	KeyRegistryURL   = "registry.url"
 	KeyRegistryProj  = "registry.project"
 	KeyRepairMode    = "repair.mode"
+	// KeyActivityRetention est le délai de conservation des activités résolues, en jours (0 : ne jamais supprimer).
+	KeyActivityRetention = "activity.retentionDays"
 
 	// ModeDryRun et ModeActive sont les seules valeurs admises pour repair.mode.
 	ModeDryRun = "dry-run"
@@ -36,13 +39,14 @@ const (
 )
 
 // Keys liste les clés de la ConfigMap, dans l'ordre d'affichage et de validation.
-var Keys = []string{KeyGitOpsURL, KeyGitOpsProject, KeyGitOpsBranch, KeyRegistryURL, KeyRegistryProj, KeyRepairMode}
+var Keys = []string{KeyGitOpsURL, KeyGitOpsProject, KeyGitOpsBranch, KeyRegistryURL, KeyRegistryProj, KeyRepairMode, KeyActivityRetention}
 
 // Settings est l'état effectif des réglages non secrets.
 type Settings struct {
 	GitOps   GitOps
 	Registry Registry
 	Repair   Repair
+	Activity Activity
 }
 
 // GitOps désigne le dépôt des déploiements.
@@ -63,12 +67,19 @@ type Repair struct {
 	Mode string
 }
 
+// Activity porte le délai de conservation des activités résolues.
+// Pourquoi un réglage : l'utilisateur doit pouvoir allonger le délai ou ne jamais supprimer.
+type Activity struct {
+	RetentionDays int
+}
+
 // FromEnv construit les valeurs initiales à partir de la configuration d'environnement.
 // Pourquoi : tant que la ConfigMap n'existe pas, le comportement reste celui des variables DEPLOY_* et DRY_RUN.
 func FromEnv(cfg config.Config) Settings {
 	s := Settings{
-		GitOps: GitOps{URL: cfg.DeployGitLabURL, Project: cfg.DeployProject, Branch: DefaultBranch},
-		Repair: Repair{Mode: ModeActive},
+		GitOps:   GitOps{URL: cfg.DeployGitLabURL, Project: cfg.DeployProject, Branch: DefaultBranch},
+		Repair:   Repair{Mode: ModeActive},
+		Activity: Activity{RetentionDays: cfg.ActivityRetentionDays},
 	}
 	// DEPLOY_REGISTRY vaut « hôte/projet/ » ou « hôte/ » : on le découpe pour obtenir l'URL et le projet.
 	host, project, _ := strings.Cut(strings.TrimSuffix(cfg.DeployRegistry, "/"), "/")
@@ -130,5 +141,10 @@ func (s *Settings) set(key, value string) {
 		s.Registry.Project = value
 	case KeyRepairMode:
 		s.Repair.Mode = value
+	case KeyActivityRetention:
+		// La valeur a déjà été validée (entier borné) avant d'arriver ici.
+		if n, err := strconv.Atoi(value); err == nil {
+			s.Activity.RetentionDays = n
+		}
 	}
 }
