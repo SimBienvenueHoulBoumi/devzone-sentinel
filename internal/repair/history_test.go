@@ -44,3 +44,26 @@ func TestHistoryCountSince(t *testing.T) {
 		t.Fatalf("count=%d want 1 (only effective restart in window)", got)
 	}
 }
+
+func TestHistoryPrune(t *testing.T) {
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	h := NewHistory(10)
+	h.Add(Entry{Time: now.Add(-10 * 24 * time.Hour), Action: ActionRestart})
+	h.Add(Entry{Time: now.Add(-24 * time.Hour), Action: ActionRestart})
+
+	if n := h.Prune(7*24*time.Hour, now); n != 1 {
+		t.Fatalf("Prune = %d, want 1", n)
+	}
+	if got := h.Entries(); len(got) != 1 || !got[0].Time.Equal(now.Add(-24*time.Hour)) {
+		t.Fatalf("Entries = %+v, want only the recent entry", got)
+	}
+}
+
+func TestHistoryPruneZeroRetention(t *testing.T) {
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	h := NewHistory(10)
+	h.Add(Entry{Time: now.Add(-365 * 24 * time.Hour), Action: ActionRestart})
+	if n := h.Prune(0, now); n != 0 || len(h.Entries()) != 1 {
+		t.Fatalf("Prune(0) = %d, entries %d ; want 0 and 1", n, len(h.Entries()))
+	}
+}

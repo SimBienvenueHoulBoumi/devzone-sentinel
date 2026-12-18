@@ -139,3 +139,27 @@ func TestRegistryPrefixVideSansURL(t *testing.T) {
 		t.Fatalf("préfixe sans URL = %q, attendu vide", got)
 	}
 }
+
+// TestValidateActivityRetention vérifie les bornes du délai : 0 (jamais) à 3650 jours, entier.
+func TestValidateActivityRetention(t *testing.T) {
+	for _, tc := range []struct {
+		value   string
+		wantErr bool
+	}{
+		{"0", false}, {"7", false}, {"3650", false},
+		{"abc", true}, {"-1", true}, {"3651", true}, {"7.5", true}, {"", true},
+	} {
+		errs := ValidateValues(map[string]string{KeyActivityRetention: tc.value})
+		if got := len(errs) > 0; got != tc.wantErr {
+			t.Errorf("value %q: error = %v, want %v (%v)", tc.value, got, tc.wantErr, errs)
+		}
+	}
+}
+
+// TestFromEnvActivityRetention vérifie que la valeur initiale vient de la configuration d'environnement.
+func TestFromEnvActivityRetention(t *testing.T) {
+	s := FromEnv(config.Config{ActivityRetentionDays: 30})
+	if s.Activity.RetentionDays != 30 {
+		t.Fatalf("Activity.RetentionDays = %d, want 30", s.Activity.RetentionDays)
+	}
+}
