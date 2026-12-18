@@ -3,6 +3,7 @@ package settings
 import (
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -28,6 +29,9 @@ type FieldError struct {
 	Field   string `json:"field"`
 	Message string `json:"message"`
 }
+
+// maxActivityRetentionDays borne le délai de conservation à dix ans : au-delà, « ne jamais supprimer » (0) convient.
+const maxActivityRetentionDays = 3650
 
 // ValidateValues contrôle les valeurs des clés du contrat présentes dans values.
 // Pourquoi seulement les clés présentes : une mise à jour est partielle, les autres réglages ne sont pas revalidés.
@@ -71,6 +75,10 @@ func validateField(key, value string) string {
 	case KeyRepairMode:
 		if value != ModeDryRun && value != ModeActive {
 			return "mode attendu : dry-run ou active"
+		}
+	case KeyActivityRetention:
+		if n, err := strconv.Atoi(value); err != nil || n < 0 || n > maxActivityRetentionDays {
+			return "nombre de jours attendu, de 0 (jamais) à 3650"
 		}
 	}
 	return ""

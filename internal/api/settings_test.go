@@ -310,3 +310,28 @@ func TestSettingsMethodNotAllowed(t *testing.T) {
 		t.Fatalf("POST /api/settings/status : statut %d", rec.Code)
 	}
 }
+
+// TestPutSettingsActivityRetention vérifie l'écriture du délai et sa relecture par GET.
+func TestPutSettingsActivityRetention(t *testing.T) {
+	e := newSettingsEnv(t)
+	rec := e.call(http.MethodPut, "/api/settings", `{"activity":{"retentionDays":30}}`, "superadmin")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("statut %d : %s", rec.Code, rec.Body.String())
+	}
+	rec = e.call(http.MethodGet, "/api/settings", "", "superadmin")
+	if !strings.Contains(rec.Body.String(), `"activity":{"retentionDays":30}`) {
+		t.Fatalf("délai absent de GET : %s", rec.Body.String())
+	}
+}
+
+// TestPutSettingsActivityRetentionInvalid422 vérifie le refus d'un délai négatif, avec le champ fautif.
+func TestPutSettingsActivityRetentionInvalid422(t *testing.T) {
+	e := newSettingsEnv(t)
+	rec := e.call(http.MethodPut, "/api/settings", `{"activity":{"retentionDays":-1}}`, "superadmin")
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("statut %d, attendu 422", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), settings.KeyActivityRetention) {
+		t.Fatalf("champ fautif absent : %s", rec.Body.String())
+	}
+}
