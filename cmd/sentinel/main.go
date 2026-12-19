@@ -15,6 +15,7 @@ import (
 
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/activity"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/api"
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/audit"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/clusters"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/config"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/deploy"
@@ -106,6 +107,19 @@ func main() {
 	platformURL := os.Getenv("PLATFORM_URL")
 	logger.Info("registre des clusters", "configmap", os.Getenv("CLUSTERS_CONFIGMAP"), "platform_configured", platformURL != "")
 
+	// Instructions signées : sans fichier de clé, les routes d'audit restent indisponibles et l'agent n'apprend aucune clé.
+	var auditSvc *audit.Service
+	if cfg.AgentSigningKeyFile != "" {
+		signer, err := audit.LoadSigner(cfg.AgentSigningKeyFile)
+		if err != nil {
+			// Jamais la clé ni son contenu dans le journal.
+			logger.Error("clé de signature des instructions illisible", "err", err)
+			os.Exit(1)
+		}
+		auditSvc = audit.NewService(clusterRegistry, signer, bus, logger, time.Now)
+	}
+	logger.Info("instructions signées", "enabled", auditSvc != nil)
+
 	logger.Info("API de déploiement", "gitlab_configured", cfg.DeployGitLabURL != "" && cfg.DeployProject != "" && cfg.DeployTokenFile != "")
 	deployDeps := api.DeployDeps{
 		Git:            gitlab,
@@ -136,7 +150,8 @@ func main() {
 		WithEvents(bus, cfg.EventsToken).
 		WithDeploy(deployDeps).
 		WithSettings(settingsSvc).
-		WithClusters(clusterRegistry, platformURL)
+		WithClusters(clusterRegistry, platformURL).
+		WithAudit(auditSvc)
 	srv := &http.Server{Addr: cfg.ListenAddr, Handler: handler}
 
 	transitions := watcher.Subscribe()

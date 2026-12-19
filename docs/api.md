@@ -385,6 +385,7 @@ Réponse 201 :
 ```
 
 - `agentToken` est le jeton d'identité propre au cluster : 32 octets, stocké haché, renouvelable. Il n'est renvoyé qu'ici ; l'agent le range dans son propre Secret.
+- Si `AGENT_SIGNING_KEY_FILE` est configuré, la réponse porte aussi `signingPublicKey` : la clé publique Ed25519 (32 octets, base64url brut) qui vérifie les instructions de la plateforme. Absente sans clé configurée.
 - Le jeton d'enregistrement est consommé dès l'échange réussi.
 
 Erreurs : 401 `{"error":"unauthorized"}`, **sans détail**, pour un jeton inconnu, expiré ou déjà utilisé ; 400 si les données rapportées sont hors bornes (plus de 500 nœuds, champs de plus de 253 caractères) ; 405 ; 409 si la ConfigMap a changé pendant l'écriture (le jeton n'est pas consommé, l'agent peut réessayer) ; 429 `{"error":"rate_limited"}` ; 503.
@@ -400,9 +401,26 @@ Liaison WebSocket de l'agent, maintenue en permanence. **Sans SSO**, authentifi�
 {"type": "heartbeat", "kubeVersion": "v1.31.0", "agentVersion": "0.1.0", "nodes": [{"name": "node-1", "ready": true}]}
 ```
 
-- Un message dont le `type` n'est pas `heartbeat`, ou mal formé, ferme la liaison (code WebSocket 1008).
+- Un message dont le `type` n'est ni `heartbeat` ni `inventory`, ou mal formé, ferme la liaison (code WebSocket 1008).
+- Le serveur peut envoyer une **instruction signée** sur la même liaison, par exemple après `POST /api/clusters/{id}/audit` :
+
+```json
+{
+  "type": "instruction",
+  "id": "0123456789abcdef0123456789abcdef",
+  "action": "inventory",
+  "nonce": "base64url...",
+  "issuedAt": "2026-12-20T12:00:00Z",
+  "expiresAt": "2026-12-20T12:01:00Z",
+  "signature": "base64url..."
+}
+```
+
+- La signature est Ed25519 (64 octets, base64url brut) sur la chaîne exacte `id\naction\nnonce\nissuedAt\nexpiresAt` (un saut de ligne entre chaque champ, dates RFC 3339 UTC telles qu'envoyées). L'agent vérifie la clé publique reçue à l'enregistrement, la liste fermée d'actions, une validité de 60 s au plus et l'unicité du nonce.
+- Pour l'action `inventory`, l'agent répond `{ "type": "inventory", "nonce": "<celui de l'instruction>", "inventory": { … } }`. Le nonce est à usage unique ; toute réponse inconnue, rejouée, expirée ou hors bornes ferme la liaison. La plateforme valide l'inventaire brut puis calcule elle-même les contrôles.
 - Sans message pendant 45 s, la liaison est fermée et le cluster devient `unreachable`.
 - Un événement `cluster` est publié à la première connexion, puis à chaque passage à l'état injoignable.
+- Chaque instruction envoyée publie un événement `cluster` de source `console` dans Activité : le cluster en sujet, l'action et l'auteur dans le message, l'heure de l'événement.
 
 ### `GET /api/setup`
 
@@ -413,6 +431,43 @@ Indique si l'installation a au moins un cluster connecté. Portail ou superadmin
 ```
 
 Vrai dès qu'au moins un cluster est « connecté » au sens de `GET /api/clusters`. Les états (connexions, derniers messages de vie) sont en mémoire : ils repartent de zéro au redémarrage de sentinel, les agents se reconnectent.
+
+### `POST /api/clusters/{id}/audit`
+
+Demande à l'agent connecté d'un cluster enregistré un inventaire frais. Réservé au **superadmin**. Requiert `AGENT_SIGNING_KEY_FILE` et une liaison WebSocket active.
+
+Réponse **202** :
+
+```json
+{"instructionId": "0123456789abcdef0123456789abcdef", "expiresAt": "2026-12-20T12:01:00Z"}
+```
+
+- L'instruction signée part sur la liaison `/api/agents/connect` du cluster ; sa durée de validité est de 60 s.
+- Un événement `cluster` (source `console`, gravité `info`) est publié dans Activité avec le cluster, `inventory` et l'auteur (`X-Auth-Request-User`, ou `console`).
+- Erreurs : 403 ; 404 `{"error":"not_found"}` si le cluster est inconnu ; 405 ; 503 `{"error":"unavailable"}` sans clé configurée, sans agent connecté ou si le registre est indisponible.
+
+### `GET /api/clusters/{id}/audit`
+
+Renvoie le dernier rapport d'audit calculé par la plateforme pour le cluster. Ouvert au rôle `portail` ou `superadmin`.
+
+```json
+{
+  "clusterId": "7b2d9ff88844b6bd9e05d02a",
+  "generatedAt": "2026-12-20T12:00:02Z",
+  "checks": [
+    {"id": "image-without-tag", "ok": true, "findings": []},
+    {"id": "container-root", "ok": false, "findings": [
+      {"namespace": "devzone-apps", "kind": "Pod", "name": "shop-api-1", "container": "api", "message": "conteneur susceptible de s'exécuter en root"}
+    ]},
+    {"id": "missing-resource-limits", "ok": true, "findings": []},
+    {"id": "ingress-without-tls", "ok": true, "findings": []}
+  ]
+}
+```
+
+- Les quatre contrôles sont toujours présents dans cet ordre : image sans tag (un digest `@sha256:…` est accepté), conteneur pouvant s'exécuter en root (contexte du conteneur, sinon du Pod ; sans indication Kubernetes exécute root), limites CPU ou mémoire absentes, Ingress sans entrée TLS. Chaque constat porte `namespace`, `kind`, `name`, `container` le cas échéant, et un `message` produit par la plateforme.
+- Les données d'inventaire envoyées par l'agent sont validées et bornées (1 Mio, nombre d'éléments et longueur des champs) puis ne dictent jamais le verdict : les contrôles sont calculés côté plateforme.
+- Erreurs : 403 ; 404 `{"error":"not_found"}` si le cluster est inconnu ou n'a pas encore de rapport ; 405 ; 503 sans clé configurée ou si le registre est indisponible. Les rapports sont en mémoire et repartent à vide au redémarrage de sentinel.
 
 ### `GET /api/deployments`
 

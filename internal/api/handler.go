@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/audit"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/clusters"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/links"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/metrics"
@@ -42,6 +43,8 @@ type Handler struct {
 	settingsSvc *settings.Service
 	// registry porte le registre des clusters (enregistrements, agents) ; nil, ses routes répondent 503.
 	registry *clusters.Registry
+	// auditSvc porte les instructions signées et les rapports d'audit ; nil, ses routes répondent 503.
+	auditSvc *audit.Service
 	// platformURL est l'URL de la plateforme, incluse dans la commande d'installation de l'agent.
 	platformURL string
 	// agentLimit limite le débit de /api/agents/*, par adresse.
@@ -79,6 +82,7 @@ func NewHandler(store *watch.Store, history *repair.History, links links.LinkSou
 	h.mux.HandleFunc("/api/events/stream", h.handleEventsStream)
 	h.mux.HandleFunc("/api/clusters", h.handleClusters)
 	h.mux.HandleFunc("/api/clusters/registrations", h.handleClusterRegistrations)
+	h.mux.HandleFunc("/api/clusters/", h.handleClusterAudit)
 	h.mux.HandleFunc("/api/agents/register", h.handleAgentRegister)
 	h.mux.HandleFunc("/api/agents/connect", h.handleAgentConnect)
 	h.mux.HandleFunc("/api/setup", h.handleSetup)
@@ -113,7 +117,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"/api/deployments", "/api/settings", "/api/settings/status", "/api/settings/secrets/gitlab-token":
 		h.mux.ServeHTTP(w, r)
 	default:
-		if strings.HasPrefix(r.URL.Path, "/api/deployments/") {
+		if strings.HasPrefix(r.URL.Path, "/api/deployments/") || strings.HasPrefix(r.URL.Path, "/api/clusters/") {
 			h.mux.ServeHTTP(w, r)
 			return
 		}
