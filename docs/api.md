@@ -457,7 +457,7 @@ Renvoie le dernier rapport d'audit calculé par la plateforme pour le cluster. O
   "checks": [
     {"id": "image-without-tag", "ok": true, "findings": []},
     {"id": "container-root", "ok": false, "findings": [
-      {"namespace": "devzone-apps", "kind": "Pod", "name": "shop-api-1", "container": "api", "message": "conteneur susceptible de s'exécuter en root"}
+      {"namespace": "devzone-apps", "kind": "Pod", "name": "shop-api-1", "container": "api", "message": "container may run as root"}
     ]},
     {"id": "missing-resource-limits", "ok": true, "findings": []},
     {"id": "ingress-without-tls", "ok": true, "findings": []}

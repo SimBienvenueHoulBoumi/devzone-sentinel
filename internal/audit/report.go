@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Identifiants des quatre contrôles d'audit. Ils sont un contrat pour la console.
+// Identifiers of the four audit checks. They are a contract for the console.
 const (
 	CheckImageWithoutTag       = "image-without-tag"
 	CheckContainerRoot         = "container-root"
@@ -14,21 +14,21 @@ const (
 	CheckIngressWithoutTLS     = "ingress-without-tls"
 )
 
-// Report est le dernier rapport d'audit calculé par la plateforme pour un cluster.
+// Report is the latest audit report computed by the platform for a cluster.
 type Report struct {
 	ClusterID   string    `json:"clusterId"`
 	GeneratedAt time.Time `json:"generatedAt"`
 	Checks      []Check   `json:"checks"`
 }
 
-// Check est le résultat d'un contrôle : OK vrai si aucun constat.
+// Check is the result of one check: OK is true when there are no findings.
 type Check struct {
 	ID       string    `json:"id"`
 	OK       bool      `json:"ok"`
 	Findings []Finding `json:"findings"`
 }
 
-// Finding décrit un élément à corriger. Les textes sont produits par la plateforme, jamais par l'agent.
+// Finding describes an item to fix. Messages are produced by the platform, never by the agent.
 type Finding struct {
 	Namespace string `json:"namespace"`
 	Kind      string `json:"kind"`
@@ -37,8 +37,8 @@ type Finding struct {
 	Message   string `json:"message"`
 }
 
-// Evaluate calcule les quatre contrôles à partir d'un inventaire déjà validé.
-// Pourquoi côté plateforme : les données de l'agent sont non fiables et ne doivent pas dicter le verdict.
+// Evaluate computes the four checks from an already validated inventory.
+// Why on the platform side: data from the agent is untrusted and must not dictate the verdict.
 func Evaluate(clusterID string, inv Inventory, now time.Time) Report {
 	imageFindings := []Finding{}
 	rootFindings := []Finding{}
@@ -50,17 +50,17 @@ func Evaluate(clusterID string, inv Inventory, now time.Time) Report {
 			base := Finding{Namespace: pod.Namespace, Kind: "Pod", Name: pod.Name, Container: c.Name}
 			if imageWithoutTag(c.Image) {
 				f := base
-				f.Message = fmt.Sprintf("image « %s » sans tag", c.Image)
+				f.Message = fmt.Sprintf("image %q has no tag", c.Image)
 				imageFindings = append(imageFindings, f)
 			}
 			if runsAsRoot(pod.SecurityContext, c.SecurityContext) {
 				f := base
-				f.Message = "conteneur susceptible de s'exécuter en root"
+				f.Message = "container may run as root"
 				rootFindings = append(rootFindings, f)
 			}
 			if c.Resources.Limits.CPU == "" || c.Resources.Limits.Memory == "" {
 				f := base
-				f.Message = "limites de ressources absentes (cpu et/ou mémoire)"
+				f.Message = "resource limits missing (cpu and/or memory)"
 				limitFindings = append(limitFindings, f)
 			}
 		}
@@ -71,7 +71,7 @@ func Evaluate(clusterID string, inv Inventory, now time.Time) Report {
 				Namespace: ing.Namespace,
 				Kind:      "Ingress",
 				Name:      ing.Name,
-				Message:   "Ingress sans TLS",
+				Message:   "Ingress without TLS",
 			})
 		}
 	}
@@ -92,8 +92,8 @@ func newCheck(id string, findings []Finding) Check {
 	return Check{ID: id, OK: len(findings) == 0, Findings: findings}
 }
 
-// imageWithoutTag reconnaît une image sans tag : un digest (@sha256:…) est épinglé, donc accepté.
-// Un port de registre (localhost:5000/repo) ne compte pas comme tag : seul le dernier segment est examiné.
+// imageWithoutTag recognizes an image with no tag: a digest (@sha256:...) is pinned, so accepted.
+// A registry port (localhost:5000/repo) is not a tag: only the last segment is inspected.
 func imageWithoutTag(image string) bool {
 	if image == "" || strings.Contains(image, "@") {
 		return image == ""
@@ -103,9 +103,9 @@ func imageWithoutTag(image string) bool {
 	return lastColon <= lastSlash
 }
 
-// runsAsRoot résout le contexte effectif du conteneur (sinon celui du Pod).
-// Un conteneur est considéré non root s'il demande runAsNonRoot=true ou un uid strictement positif ;
-// un uid 0 explicite reste root même si runAsNonRoot est mal réglé. Sans indication, Kubernetes exécute root.
+// runsAsRoot resolves the container's effective context (otherwise the Pod's).
+// A container counts as non-root if it requests runAsNonRoot=true or a strictly positive uid;
+// an explicit uid 0 remains root even if runAsNonRoot is misconfigured. With no setting, Kubernetes runs as root.
 func runsAsRoot(podSC, containerSC SecurityContext) bool {
 	nonRoot := containerSC.RunAsNonRoot
 	if nonRoot == nil {

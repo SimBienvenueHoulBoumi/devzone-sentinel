@@ -11,15 +11,15 @@ import (
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/clusters"
 )
 
-// WithAudit branche le service d'audit (instructions signées, rapports). Sans lui ou sans clé, ses routes répondent 503.
-// Pourquoi un setter : même raison que WithMetrics et WithEvents.
+// WithAudit wires the audit service (signed instructions, reports). Without it or without a key, its routes return 503.
+// Why a setter: same reason as WithMetrics and WithEvents.
 func (h *Handler) WithAudit(svc *audit.Service) *Handler {
 	h.auditSvc = svc
 	return h
 }
 
-// handleClusterAudit route /api/clusters/{id}/audit : GET (portail ou superadmin) lit le dernier rapport,
-// POST (superadmin) demande un nouvel inventaire à l'agent connecté.
+// handleClusterAudit routes /api/clusters/{id}/audit: GET (portal or superadmin) reads the latest report,
+// POST (superadmin) asks the connected agent for a fresh inventory.
 func (h *Handler) handleClusterAudit(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/api/clusters/")
 	parts := strings.Split(rest, "/")
@@ -82,7 +82,7 @@ func (h *Handler) handleClusterAudit(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// auditClusterExists vérifie que le cluster appartient au registre avant de lire ou d'écrire son audit.
+// auditClusterExists checks that the cluster belongs to the registry before reading or writing its audit.
 func (h *Handler) auditClusterExists(ctx context.Context, clusterID string) (bool, error) {
 	views, err := h.registry.List(ctx)
 	if err != nil {
@@ -96,7 +96,7 @@ func (h *Handler) auditClusterExists(ctx context.Context, clusterID string) (boo
 	return false, nil
 }
 
-// writeAuditError traduit les erreurs du service d'audit en codes HTTP, sans détail interne.
+// writeAuditError translates audit service errors into HTTP status codes without internal detail.
 func (h *Handler) writeAuditError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, audit.ErrClusterNotFound):
@@ -104,7 +104,7 @@ func (h *Handler) writeAuditError(w http.ResponseWriter, err error) {
 	case errors.Is(err, audit.ErrNotConnected), errors.Is(err, audit.ErrUnavailable), errors.Is(err, clusters.ErrUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "unavailable")
 	default:
-		slog.Error("audit de cluster en échec", "err", err)
+		slog.Error("cluster audit failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal")
 	}
 }

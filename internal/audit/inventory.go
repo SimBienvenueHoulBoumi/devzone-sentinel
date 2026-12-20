@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Bornes de l'inventaire brut envoyé par un agent : elles limitent la mémoire et le temps de calcul.
+// Bounds of the raw inventory sent by an agent: they limit memory use and computation time.
 const (
 	maxInventoryNamespaces   = 1000
 	maxInventoryDeployments  = 5000
@@ -20,14 +20,15 @@ const (
 	maxInventoryLimitLen     = 64
 	maxInventoryPhaseLen     = 64
 	maxInventoryTLSHostLen   = 253
+	maxInventoryTLSHosts     = 256
 	maxInventoryEventTextLen = 1024
 )
 
-// ErrInvalidInventory signale un inventaire illisible ou hors bornes.
-var ErrInvalidInventory = errors.New("inventaire invalide")
+// ErrInvalidInventory reports an unreadable or out-of-bounds inventory.
+var ErrInvalidInventory = errors.New("invalid inventory")
 
-// Inventory est l'inventaire brut d'un cluster, rapporté par l'agent et jugé non fiable.
-// La plateforme valide les bornes, puis calcule elle-même les contrôles d'audit.
+// Inventory is the raw inventory of a cluster, reported by the agent and treated as untrusted.
+// The platform validates bounds, then computes the audit checks itself.
 type Inventory struct {
 	Namespaces  []string      `json:"namespaces"`
 	Deployments []Deployment  `json:"deployments"`
@@ -37,7 +38,7 @@ type Inventory struct {
 	Events      []EventRecord `json:"events,omitempty"`
 }
 
-// Deployment décrit l'état de santé d'un déploiement, sans ses Pods (portés par Pods).
+// Deployment describes the health of a deployment, without its Pods (carried by Pods).
 type Deployment struct {
 	Namespace     string `json:"namespace"`
 	Name          string `json:"name"`
@@ -45,7 +46,7 @@ type Deployment struct {
 	ReadyReplicas int32  `json:"readyReplicas"`
 }
 
-// Pod décrit un Pod et ses conteneurs. Le SecurityContext du Pod s'applique par défaut aux conteneurs.
+// Pod describes a Pod and its containers. The Pod SecurityContext applies to containers by default.
 type Pod struct {
 	Namespace       string          `json:"namespace"`
 	Name            string          `json:"name"`
@@ -54,7 +55,7 @@ type Pod struct {
 	Containers      []Container     `json:"containers"`
 }
 
-// Container décrit un conteneur : image, contexte de sécurité effectif et limites de ressources.
+// Container describes a container: image, effective security context and resource limits.
 type Container struct {
 	Name            string          `json:"name"`
 	Image           string          `json:"image"`
@@ -62,32 +63,32 @@ type Container struct {
 	Resources       Resources       `json:"resources"`
 }
 
-// SecurityContext ne reprend que les champs utiles aux contrôles d'exécution root.
-// Des pointeurs distinguent « non renseigné » de false ou 0.
+// SecurityContext keeps only the fields relevant to root-execution checks.
+// Pointers distinguish "unset" from false or 0.
 type SecurityContext struct {
 	RunAsNonRoot *bool  `json:"runAsNonRoot,omitempty"`
 	RunAsUser    *int64 `json:"runAsUser,omitempty"`
 }
 
-// Resources porte les limites de ressources du conteneur.
+// Resources carries the container's resource limits.
 type Resources struct {
 	Limits ResourceLimits `json:"limits"`
 }
 
-// ResourceLimits reprend les limites CPU et mémoire au format Kubernetes (ex. « 500m », « 256Mi »).
+// ResourceLimits carries CPU and memory limits in Kubernetes format (e.g. "500m", "256Mi").
 type ResourceLimits struct {
 	CPU    string `json:"cpu"`
 	Memory string `json:"memory"`
 }
 
-// Ingress décrit un Ingress et les hôtes de ses entrées TLS ; vide, aucune TLS n'est configurée.
+// Ingress describes an Ingress and the hosts of its TLS entries; empty means no TLS is configured.
 type Ingress struct {
 	Namespace string   `json:"namespace"`
 	Name      string   `json:"name"`
 	TLSHosts  []string `json:"tlsHosts,omitempty"`
 }
 
-// Metric est une mesure d'usage au format du tableau de bord (nœud ou Pod).
+// Metric is a usage measurement in the dashboard format (node or Pod).
 type Metric struct {
 	Name    string  `json:"name"`
 	Scope   string  `json:"scope"`
@@ -96,7 +97,7 @@ type Metric struct {
 	Value   float64 `json:"value"`
 }
 
-// EventRecord est un événement Kubernetes au format du journal d'activité de sentinel.
+// EventRecord is a Kubernetes event in sentinel's activity log format.
 type EventRecord struct {
 	Time     time.Time `json:"time"`
 	Source   string    `json:"source"`
@@ -106,8 +107,8 @@ type EventRecord struct {
 	Message  string    `json:"message"`
 }
 
-// ValidateInventory borne chaque champ et chaque collection de l'inventaire.
-// Pourquoi des limites : l'agent est authentifié mais ses données restent non fiables.
+// ValidateInventory bounds every field and collection of the inventory.
+// Why limits: the agent is authenticated but its data remains untrusted.
 func ValidateInventory(inv Inventory) error {
 	if len(inv.Namespaces) > maxInventoryNamespaces ||
 		len(inv.Deployments) > maxInventoryDeployments ||
@@ -158,7 +159,7 @@ func ValidateInventory(inv Inventory) error {
 		if !validRequiredField(ing.Namespace, maxInventoryFieldLen) || !validRequiredField(ing.Name, maxInventoryFieldLen) {
 			return ErrInvalidInventory
 		}
-		if len(ing.TLSHosts) > 256 {
+		if len(ing.TLSHosts) > maxInventoryTLSHosts {
 			return ErrInvalidInventory
 		}
 		for _, host := range ing.TLSHosts {
