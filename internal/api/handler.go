@@ -2,11 +2,8 @@ package api
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
-	"net/url"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -43,7 +40,7 @@ type Handler struct {
 	settingsSvc *settings.Service
 	// registry porte le registre des clusters (enregistrements, agents) ; nil, ses routes répondent 503.
 	registry *clusters.Registry
-	// auditSvc porte les instructions signées et les rapports d'audit ; nil, ses routes répondent 503.
+	// auditSvc carries signed instructions and audit reports; when nil, its routes return 503.
 	auditSvc *audit.Service
 	// platformURL est l'URL de la plateforme, incluse dans la commande d'installation de l'agent.
 	platformURL string
@@ -160,195 +157,6 @@ func (h *Handler) handleLinks(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, out)
 }
-
-func (h *Handler) handleApps(w http.ResponseWriter, r *http.Request) {
-	groups := h.groups(r)
-	if !groups["superadmin"] {
-		writeError(w, http.StatusForbidden, "forbidden")
-		return
-	}
-	now := h.Now()
-	type appRow struct {
-		Namespace       string `json:"namespace"`
-		Name            string `json:"name"`
-		Kind            string `json:"kind"`
-		Healthy         bool   `json:"healthy"`
-		Reason          string `json:"reason"`
-		Since           string `json:"since"`
-		RepairsLastHour int    `json:"repairsLastHour"`
-	}
-	rows := []appRow{}
-	if h.store != nil {
-		for _, s := range h.store.Snapshot() {
-			count := 0
-			if h.history != nil {
-				count = h.history.CountSince(s.Key, now.Add(-time.Hour))
-			}
-			rows = append(rows, appRow{
-				Namespace:       s.Key.Namespace,
-				Name:            s.Key.Name,
-				Kind:            s.Key.Kind,
-				Healthy:         s.Healthy,
-				Reason:          s.Reason,
-				Since:           s.Since.UTC().Format(time.RFC3339),
-				RepairsLastHour: count,
-			})
-		}
-	}
-	writeJSON(w, http.StatusOK, rows)
-}
-
-func (h *Handler) handleHistory(w http.ResponseWriter, r *http.Request) {
-	groups := h.groups(r)
-	if !groups["superadmin"] {
-		writeError(w, http.StatusForbidden, "forbidden")
-		return
-	}
-	limit := 100
-	if v := r.URL.Query().Get("limit"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			if n > 500 {
-				n = 500
-			}
-			limit = n
-		}
-	}
-	var entries []repair.Entry
-	if h.history != nil {
-		entries = h.history.Entries()
-	}
-	if len(entries) > limit {
-		entries = entries[:limit]
-	}
-	type histRow struct {
-		Time      string `json:"time"`
-		Namespace string `json:"namespace"`
-		Name      string `json:"name"`
-		Kind      string `json:"kind"`
-		Action    string `json:"action"`
-		Reason    string `json:"reason"`
-		Result    string `json:"result"`
-		DryRun    bool   `json:"dryRun"`
-	}
-	out := make([]histRow, 0, len(entries))
-	for _, e := range entries {
-		out = append(out, histRow{
-			Time:      e.Time.UTC().Format(time.RFC3339),
-			Namespace: e.Key.Namespace,
-			Name:      e.Key.Name,
-			Kind:      e.Key.Kind,
-			Action:    string(e.Action),
-			Reason:    e.Reason,
-			Result:    e.Result,
-			DryRun:    e.DryRun,
-		})
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
-// metricsParams regroupe les paramètres validés de /api/metrics.
-type metricsParams struct {
-	metric string
-	scope  string
-	unit   string
-	name   string
-	rng    time.Duration
-	step   time.Duration
-}
-
-// metricsResponse est la réponse de /api/metrics ; l'unité est celle des valeurs de la série.
-type metricsResponse struct {
-	Metric string             `json:"metric"`
-	Unit   string             `json:"unit"`
-	Series []metricsSeriesRow `json:"series"`
-}
-
-// metricsSeriesRow est une série : ses labels et ses points [unix, valeur].
-type metricsSeriesRow struct {
-	Labels map[string]string `json:"labels"`
-	Points [][2]float64      `json:"points"`
-}
-
-// handleMetrics sert les séries de métriques, réservé au superadmin comme /api/apps.
-// Pourquoi la vérification des droits d'abord : un appelant sans droit ne doit pas apprendre si ses paramètres sont valides.
-func (h *Handler) handleMetrics(w http.ResponseWriter, r *http.Request) {
-	groups := h.groups(r)
-	if !groups["superadmin"] {
-		writeError(w, http.StatusForbidden, "forbidden")
-		return
-	}
-	params, err := parseMetricsParams(r.URL.Query())
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "bad_request")
-		return
-	}
-
-	now := h.Now()
-	series := []metrics.Series{}
-	if h.metrics != nil {
-		series = h.metrics.Query(metrics.Query{
-			Metric: params.metric,
-			Scope:  params.scope,
-			Unit:   params.unit,
-			Name:   params.name,
-			From:   now.Add(-params.rng),
-			To:     now,
-			Step:   params.step,
-		})
-	}
-
-	out := metricsResponse{Metric: params.metric, Unit: params.unit, Series: make([]metricsSeriesRow, 0, len(series))}
-	for _, s := range series {
-		pts := make([][2]float64, 0, len(s.Points))
-		for _, p := range s.Points {
-			pts = append(pts, [2]float64{float64(p.Time.Unix()), p.Value})
-		}
-		out.Series = append(out.Series, metricsSeriesRow{
-			Labels: map[string]string{"scope": s.Key.Scope, "name": s.Key.Name},
-			Points: pts,
-		})
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
-// parseMetricsParams valide les paramètres de /api/metrics ; toute valeur hors bornes est refusée (400).
-// Pourquoi refuser plutôt que corriger : un pas silencieusement relevé fausserait la courbe affichée sans que personne ne le voie.
-func parseMetricsParams(q url.Values) (metricsParams, error) {
-	var p metricsParams
-
-	p.metric = q.Get("metric")
-	if p.metric != metrics.MetricCPU && p.metric != metrics.MetricMemory {
-		return p, errBadParam
-	}
-	p.scope = q.Get("scope")
-	if p.scope != metrics.ScopeNode && p.scope != metrics.ScopeNamespace && p.scope != metrics.ScopeApp {
-		return p, errBadParam
-	}
-	p.unit = metrics.UnitFor(p.metric, p.scope)
-	p.name = q.Get("name")
-
-	p.rng = metrics.DefaultRange
-	if v := q.Get("range"); v != "" {
-		d, err := time.ParseDuration(v)
-		if err != nil || d <= 0 || d > metrics.MaxRange {
-			return p, errBadParam
-		}
-		p.rng = d
-	}
-
-	p.step = metrics.DefaultStep
-	if v := q.Get("step"); v != "" {
-		d, err := time.ParseDuration(v)
-		if err != nil || d < metrics.MinStep {
-			return p, errBadParam
-		}
-		p.step = d
-	}
-	return p, nil
-}
-
-// errBadParam signale un paramètre de requête invalide ; le détail n'est pas exposé au client.
-var errBadParam = errors.New("paramètre invalide")
 
 func (h *Handler) groups(r *http.Request) map[string]bool {
 	out := map[string]bool{}

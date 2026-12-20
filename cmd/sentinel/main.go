@@ -107,18 +107,18 @@ func main() {
 	platformURL := os.Getenv("PLATFORM_URL")
 	logger.Info("registre des clusters", "configmap", os.Getenv("CLUSTERS_CONFIGMAP"), "platform_configured", platformURL != "")
 
-	// Instructions signées : sans fichier de clé, les routes d'audit restent indisponibles et l'agent n'apprend aucune clé.
+	// Signed instructions: without a key file, audit routes stay unavailable and the agent learns no key.
 	var auditSvc *audit.Service
 	if cfg.AgentSigningKeyFile != "" {
 		signer, err := audit.LoadSigner(cfg.AgentSigningKeyFile)
 		if err != nil {
-			// Jamais la clé ni son contenu dans le journal.
-			logger.Error("clé de signature des instructions illisible", "err", err)
+			// Never log the key or its content.
+			logger.Error("unreadable instruction signing key", "err", err)
 			os.Exit(1)
 		}
 		auditSvc = audit.NewService(clusterRegistry, signer, bus, logger, time.Now)
 	}
-	logger.Info("instructions signées", "enabled", auditSvc != nil)
+	logger.Info("signed instructions", "enabled", auditSvc != nil)
 
 	logger.Info("API de déploiement", "gitlab_configured", cfg.DeployGitLabURL != "" && cfg.DeployProject != "" && cfg.DeployTokenFile != "")
 	deployDeps := api.DeployDeps{

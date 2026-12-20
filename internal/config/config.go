@@ -56,7 +56,7 @@ type Config struct {
 	ActivityRetentionDays int
 	// ActivityPruneInterval est la période du ménage de l'activité.
 	ActivityPruneInterval time.Duration
-	// AgentSigningKeyFile est le fichier qui contient la graine Ed25519 (base64url) des instructions signées ; vide, elles sont désactivées.
+	// AgentSigningKeyFile is the file holding the Ed25519 seed (base64url) for signed instructions; empty disables them.
 	AgentSigningKeyFile string
 }
 
@@ -150,7 +150,7 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("ACTIVITY_RETENTION_DAYS: must be 0 or more, got %d", cfg.ActivityRetentionDays)
 	}
 	cfg.EventsToken = os.Getenv("EVENTS_TOKEN")
-	// La clé n'est lue qu'au démarrage par main ; ici, seule sa position est configurée.
+	// The key is read only at startup by main; here only its location is configured.
 	cfg.AgentSigningKeyFile = os.Getenv("AGENT_SIGNING_KEY_FILE")
 
 	// Déploiement : le jeton GitLab n'est lu qu'à l'écriture (fichier), seule sa position est configurée ici.
