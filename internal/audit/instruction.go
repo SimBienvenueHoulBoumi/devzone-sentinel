@@ -1,4 +1,4 @@
-// Package audit porte les instructions signées envoyées aux agents et l'audit des inventaires reçus.
+// Package audit carries signed instructions sent to agents and the audit of received inventories.
 package audit
 
 import (
@@ -14,24 +14,24 @@ import (
 )
 
 const (
-	// InstructionType est le type de l'enveloppe envoyée à l'agent sur la liaison WebSocket.
+	// InstructionType is the type of the envelope sent to the agent over the WebSocket link.
 	InstructionType = "instruction"
-	// ActionInventory demande à l'agent l'inventaire brut de son cluster.
+	// ActionInventory asks the agent for the raw inventory of its cluster.
 	ActionInventory = "inventory"
-	// InstructionTTL est la durée de validité d'une instruction : au-delà, l'agent la refuse.
+	// InstructionTTL is how long an instruction remains valid: beyond it, the agent rejects it.
 	InstructionTTL = 60 * time.Second
-	// InventoryType est le type de la réponse d'inventaire de l'agent.
+	// InventoryType is the type of the agent's inventory response.
 	InventoryType = "inventory"
 )
 
-// ErrInvalidInstruction signale une enveloppe mal formée, signée par une autre clé ou hors du contrat.
-var ErrInvalidInstruction = errors.New("instruction invalide")
+// ErrInvalidInstruction reports a malformed envelope, one signed by another key, or one outside the contract.
+var ErrInvalidInstruction = errors.New("invalid instruction")
 
-// ErrExpiredInstruction signale une instruction dont la date d'expiration est passée.
-var ErrExpiredInstruction = errors.New("instruction expirée")
+// ErrExpiredInstruction reports an instruction whose expiration date has passed.
+var ErrExpiredInstruction = errors.New("expired instruction")
 
-// Instruction est l'unité envoyée à l'agent. La liste des actions est fermée.
-// Les dates sont des chaînes RFC 3339 UTC : la signature porte exactement ces octets, sans recanonicalisation.
+// Instruction is the unit sent to the agent. The list of actions is closed.
+// Dates are UTC RFC 3339 strings: the signature covers exactly these bytes, without re-canonicalization.
 type Instruction struct {
 	Type      string `json:"type"`
 	ID        string `json:"id"`
@@ -42,35 +42,35 @@ type Instruction struct {
 	Signature string `json:"signature"`
 }
 
-// ValidAction indique si l'action appartient à la liste fermée du contrat.
+// ValidAction reports whether action belongs to the closed list of the contract.
 func ValidAction(action string) bool {
 	return action == ActionInventory
 }
 
-// Canonical renvoie les octets signés : identifiant, action, nonce et les deux dates, séparés par un saut de ligne.
-// Pourquoi une fonction : l'agent doit reconstruire exactement ces octets pour vérifier la signature.
+// Canonical returns the signed bytes: identifier, action, nonce and both dates, separated by newlines.
+// Why a function: the agent must rebuild exactly these bytes to verify the signature.
 func Canonical(ins Instruction) []byte {
 	return []byte(strings.Join([]string{ins.ID, ins.Action, ins.Nonce, ins.IssuedAt, ins.ExpiresAt}, "\n"))
 }
 
-// Signer détient la clé privée Ed25519 de la plateforme. La clé privée n'est jamais journalisée.
+// Signer holds the platform's Ed25519 private key. The private key is never logged.
 type Signer struct {
 	priv ed25519.PrivateKey
 }
 
-// NewSigner construit un signer depuis une graine Ed25519 de 32 octets.
+// NewSigner builds a signer from a 32-byte Ed25519 seed.
 func NewSigner(seed []byte) (*Signer, error) {
 	if len(seed) != ed25519.SeedSize {
-		return nil, fmt.Errorf("graine Ed25519 : %d octets, attendu %d", len(seed), ed25519.SeedSize)
+		return nil, fmt.Errorf("Ed25519 seed: got %d bytes, want %d", len(seed), ed25519.SeedSize)
 	}
 	return &Signer{priv: ed25519.NewKeyFromSeed(seed)}, nil
 }
 
-// LoadSigner lit la graine Ed25519 encodée en base64url (sans ou avec remplissage) depuis un fichier.
+// LoadSigner reads the Ed25519 seed encoded in base64url (with or without padding) from a file.
 func LoadSigner(path string) (*Signer, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("lecture de la clé de signature : %w", err)
+		return nil, fmt.Errorf("read signing key: %w", err)
 	}
 	encoded := strings.TrimSpace(string(raw))
 	seed, err := base64.RawURLEncoding.DecodeString(encoded)
@@ -78,12 +78,12 @@ func LoadSigner(path string) (*Signer, error) {
 		seed, err = base64.URLEncoding.DecodeString(encoded)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("clé de signature : encodage base64url invalide: %w", err)
+		return nil, fmt.Errorf("signing key: invalid base64url encoding: %w", err)
 	}
 	return NewSigner(seed)
 }
 
-// PublicKey renvoie la clé publique Ed25519 en base64url brut, telle qu'envoyée à l'agent.
+// PublicKey returns the raw base64url Ed25519 public key, as sent to the agent.
 func (s *Signer) PublicKey() string {
 	if s == nil {
 		return ""
@@ -91,21 +91,21 @@ func (s *Signer) PublicKey() string {
 	return base64.RawURLEncoding.EncodeToString(s.priv.Public().(ed25519.PublicKey))
 }
 
-// Sign fabrique une instruction signée, avec un identifiant et un nonce aléatoires et une expiration de 60 s.
+// Sign creates a signed instruction with a random identifier and nonce, valid for 60 seconds.
 func (s *Signer) Sign(action string, now time.Time) (Instruction, error) {
 	if s == nil || len(s.priv) != ed25519.PrivateKeySize {
-		return Instruction{}, errors.New("signer non configuré")
+		return Instruction{}, errors.New("signer not configured")
 	}
 	if !ValidAction(action) {
-		return Instruction{}, fmt.Errorf("action hors contrat: %q", action)
+		return Instruction{}, fmt.Errorf("action outside contract: %q", action)
 	}
 	var idBytes [16]byte
 	if _, err := rand.Read(idBytes[:]); err != nil {
-		return Instruction{}, fmt.Errorf("identifiant d'instruction: %w", err)
+		return Instruction{}, fmt.Errorf("instruction identifier: %w", err)
 	}
 	var nonceBytes [32]byte
 	if _, err := rand.Read(nonceBytes[:]); err != nil {
-		return Instruction{}, fmt.Errorf("nonce d'instruction: %w", err)
+		return Instruction{}, fmt.Errorf("instruction nonce: %w", err)
 	}
 	issued := now.UTC()
 	expires := issued.Add(InstructionTTL)
@@ -121,8 +121,8 @@ func (s *Signer) Sign(action string, now time.Time) (Instruction, error) {
 	return ins, nil
 }
 
-// VerifyInstruction contrôle une instruction reçue : type, action, signature Ed25519, dates et expiration.
-// Pourquoi refuser une validité supérieure à 60 s : même signée, une instruction ne doit pas rester utilisable indéfiniment.
+// VerifyInstruction checks a received instruction: type, action, Ed25519 signature, dates and expiration.
+// Why reject validity longer than 60 s: even signed, an instruction must not remain usable indefinitely.
 func VerifyInstruction(pub ed25519.PublicKey, ins Instruction, now time.Time) error {
 	if len(pub) != ed25519.PublicKeySize {
 		return ErrInvalidInstruction
