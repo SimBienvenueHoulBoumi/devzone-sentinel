@@ -44,6 +44,7 @@ Variables d'environnement, toutes facultatives (valeur par défaut entre parenth
 | `SATURATION_PERCENT` | `90` | seuil de saturation d'un nœud, en pourcentage de l'allouable (0 à 100) |
 | `SATURATION_SAMPLES` | `3` | mesures consécutives au-dessus du seuil avant l'événement de début |
 | `EVENTS_TOKEN` | vide | jeton des sondes pour `POST /api/events` ; vide désactive la route. Le fournir par un secret |
+| `AGENT_SIGNING_KEY_FILE` | vide | fichier contenant la graine Ed25519 (base64url) des instructions signées ; vide désactive les routes d'audit et l'exposition de la clé publique |
 | `ACTIVITY_RETENTION_DAYS` | `7` | délai initial de conservation des activités résolues, en jours (`0` : ne jamais supprimer) ; remplacé par le réglage `activity.retentionDays` |
 | `ACTIVITY_PRUNE_INTERVAL` | `1h` | fréquence du ménage de l'activité |
 
