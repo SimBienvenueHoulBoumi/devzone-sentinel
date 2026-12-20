@@ -187,6 +187,7 @@ func clearConfigEnv(t *testing.T) {
 		"SATURATION_PERCENT",
 		"SATURATION_SAMPLES",
 		"EVENTS_TOKEN",
+		"AGENT_SIGNING_KEY_FILE",
 		"ACTIVITY_RETENTION_DAYS",
 		"ACTIVITY_PRUNE_INTERVAL",
 	} {
@@ -238,5 +239,24 @@ func TestLoadActivityInvalid(t *testing.T) {
 		if _, err := Load(); err == nil {
 			t.Errorf("Load() with %s=%q: expected error", tc.key, tc.value)
 		}
+	}
+}
+
+func TestLoadAgentSigningKeyFile(t *testing.T) {
+	clearConfigEnv(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() unexpected error: %v", err)
+	}
+	if cfg.AgentSigningKeyFile != "" {
+		t.Errorf("AgentSigningKeyFile = %q, want empty", cfg.AgentSigningKeyFile)
+	}
+	t.Setenv("AGENT_SIGNING_KEY_FILE", "/var/run/signing/key")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("Load() unexpected error: %v", err)
+	}
+	if cfg.AgentSigningKeyFile != "/var/run/signing/key" {
+		t.Errorf("AgentSigningKeyFile = %q, want /var/run/signing/key", cfg.AgentSigningKeyFile)
 	}
 }

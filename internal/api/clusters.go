@@ -21,8 +21,8 @@ const (
 	registrationBodyLimit = 4 << 10
 	// agentBodyLimit borne le corps de POST /api/agents/register : la liste des nœuds reste petite.
 	agentBodyLimit = 16 << 10
-	// heartbeatBodyLimit borne un message de vie de l'agent sur le WebSocket.
-	heartbeatBodyLimit = 16 << 10
+	// agentMessageLimit borne un message WebSocket de l'agent : un inventaire de cluster tient dans 1 Mio.
+	agentMessageLimit = 1 << 20
 	// agentRatePerMinute est le débit maximal par adresse sur /api/agents/*.
 	agentRatePerMinute = 30
 	// bearerScheme préfixe le jeton d'agent dans l'en-tête Authorization.
@@ -129,7 +129,11 @@ func (h *Handler) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 		h.writeClusterError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]string{"clusterId": clusterID, "agentToken": agentToken})
+	resp := map[string]string{"clusterId": clusterID, "agentToken": agentToken}
+	if h.auditSvc != nil && h.auditSvc.Enabled() {
+		resp["signingPublicKey"] = h.auditSvc.PublicKey()
+	}
+	writeJSON(w, http.StatusCreated, resp)
 }
 
 // handleAgentConnect ouvre la liaison WebSocket de l'agent. Authentifiée par le jeton d'agent, sans SSO.
@@ -159,11 +163,15 @@ func (h *Handler) handleAgentConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.CloseNow()
-	conn.SetReadLimit(heartbeatBodyLimit)
+	conn.SetReadLimit(agentMessageLimit)
+	if h.auditSvc != nil && h.auditSvc.Enabled() {
+		detach := h.auditSvc.Attach(cluster.ID, conn)
+		defer detach()
+	}
 	h.serveAgent(r.Context(), conn, cluster)
 }
 
-// serveAgent lit les messages de vie jusqu'à la fermeture de la liaison.
+// serveAgent lit les messages de l'agent jusqu'à la fermeture de la liaison : messages de vie et réponses d'inventaire.
 // Pourquoi une lecture bornée à OfflineAfter : un agent muet pendant ce délai est injoignable, la liaison est fermée.
 func (h *Handler) serveAgent(ctx context.Context, conn *websocket.Conn, cluster clusters.Cluster) {
 	for {
@@ -174,13 +182,31 @@ func (h *Handler) serveAgent(ctx context.Context, conn *websocket.Conn, cluster 
 			// Coupure, délai dépassé ou arrêt : l'état « injoignable » est publié par le balayage du registre.
 			return
 		}
-		var hb heartbeatBody
-		if err := json.Unmarshal(data, &hb); err != nil || hb.Type != "heartbeat" {
+		var envelope struct {
+			Type string `json:"type"`
+		}
+		if err := json.Unmarshal(data, &envelope); err != nil {
 			_ = conn.Close(websocket.StatusPolicyViolation, "message invalide")
 			return
 		}
-		info := clusters.AgentInfo{KubeVersion: hb.KubeVersion, AgentVersion: hb.AgentVersion, Nodes: hb.Nodes}
-		if err := h.registry.Heartbeat(cluster, info); err != nil {
+		switch envelope.Type {
+		case "heartbeat":
+			var hb heartbeatBody
+			if err := json.Unmarshal(data, &hb); err != nil || hb.Type != "heartbeat" {
+				_ = conn.Close(websocket.StatusPolicyViolation, "message invalide")
+				return
+			}
+			info := clusters.AgentInfo{KubeVersion: hb.KubeVersion, AgentVersion: hb.AgentVersion, Nodes: hb.Nodes}
+			if err := h.registry.Heartbeat(cluster, info); err != nil {
+				_ = conn.Close(websocket.StatusPolicyViolation, "message invalide")
+				return
+			}
+		case "inventory":
+			if h.auditSvc == nil || !h.auditSvc.Enabled() || h.auditSvc.HandleInventory(cluster.ID, data) != nil {
+				_ = conn.Close(websocket.StatusPolicyViolation, "message invalide")
+				return
+			}
+		default:
 			_ = conn.Close(websocket.StatusPolicyViolation, "message invalide")
 			return
 		}
