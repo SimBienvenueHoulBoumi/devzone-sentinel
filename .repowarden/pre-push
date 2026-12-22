@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Local checks of devzone-sentinel, run by repowarden's pre-push hook before its own. They replace the GitLab CI test job
+# (devzone-ci-templates, retired: GitHub is the origin again, and GitHub Actions stays off on private repositories).
+# The pushed commit is checked in a temporary worktree; the push is refused on the first failure.
+# Bypass only knowingly: git push --no-verify.
+set -euo pipefail
+
+# Deletion-only pushes change no code; otherwise the last pushed commit is checked
+target=""
+while read -r _ local_sha _ _; do
+    [[ -z "${local_sha:-}" || "$local_sha" =~ ^0+$ ]] || target="$local_sha"
+done
+[ -n "$target" ] || exit 0
+
+top="$(git rev-parse --show-toplevel)"
+tmp="$(mktemp -d)"
+work="$tmp/work"
+git -c core.hooksPath=/dev/null worktree add --quiet --detach "$work" "$target"
+trap 'cd "$top"; git worktree remove --force "$work" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+cd "$work"
+
+step() { printf '\n▶ devzone-sentinel checks: %s\n' "$1"; }
+fail() { printf '✖ devzone-sentinel checks: %s (push refused; git push --no-verify to bypass)\n' "$1" >&2; exit 1; }
+command -v go >/dev/null || fail "go not found"
+
+step "gofmt"
+unformatted="$(gofmt -l .)"
+[ -z "$unformatted" ] || { printf '%s\n' "$unformatted"; fail "files not formatted (gofmt -w)"; }
+
+step "go vet"
+go vet ./... || fail "go vet"
+
+step "go test"
+go test -count=1 ./... || fail "go test"
+
+printf '\n✔ devzone-sentinel checks: all passed\n'
