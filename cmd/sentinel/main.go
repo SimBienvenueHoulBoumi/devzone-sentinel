@@ -21,6 +21,7 @@ import (
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/events"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/kube"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/links"
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/members"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/metrics"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/repair"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/saturation"
@@ -161,6 +162,17 @@ func main() {
 		handler = handler.WithLocalCluster()
 		logger.Info("local run without cluster registry: kubeconfig cluster reported connected")
 	}
+	// Gestion des membres : active seulement si Zitadel est réglé (adresse, projet, jeton du compte de service).
+	if zitadelURL := os.Getenv("ZITADEL_URL"); zitadelURL != "" && os.Getenv("ZITADEL_PROJECT_ID") != "" && os.Getenv("ZITADEL_TOKEN_FILE") != "" {
+		dir, err := members.NewZitadelDirectory(zitadelURL, os.Getenv("ZITADEL_HOST"), os.Getenv("ZITADEL_PROJECT_ID"),
+			os.Getenv("ZITADEL_TOKEN_FILE"), os.Getenv("ZITADEL_CA_FILE"))
+		if err != nil {
+			logger.Error("members disabled: zitadel client", "err", err)
+		} else {
+			handler = handler.WithMembers(members.NewService(dir))
+		}
+	}
+	logger.Info("members API", "enabled", os.Getenv("ZITADEL_URL") != "")
 	srv := &http.Server{Addr: cfg.ListenAddr, Handler: handler}
 
 	transitions := watcher.Subscribe()
