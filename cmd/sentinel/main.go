@@ -11,7 +11,6 @@ import (
 
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
-	"k8s.io/client-go/rest"
 
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/activity"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/api"
@@ -20,6 +19,7 @@ import (
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/config"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/deploy"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/events"
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/kube"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/links"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/metrics"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/repair"
@@ -41,10 +41,14 @@ func main() {
 		os.Exit(1)
 	}
 
-	restCfg, err := rest.InClusterConfig()
+	restCfg, outOfCluster, err := kube.Load()
 	if err != nil {
-		logger.Error("failed to load in-cluster kubernetes config", "err", err)
+		logger.Error("failed to load kubernetes config", "err", err)
 		os.Exit(1)
+	}
+	if outOfCluster {
+		cfg.DryRun = kube.DryRun(cfg.DryRun, true, os.LookupEnv)
+		logger.Info("running outside a cluster: kubeconfig in use", "host", restCfg.Host, "dryRun", cfg.DryRun)
 	}
 	client, err := kubernetes.NewForConfig(restCfg)
 	if err != nil {
