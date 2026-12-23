@@ -31,12 +31,16 @@ type agentRegisterBody struct {
 	Nodes        []clusters.NodeStatus `json:"nodes"`
 }
 
-// heartbeatBody is an agent heartbeat message: {type:"heartbeat", kubeVersion, nodes, agentVersion}.
+// heartbeatBody is an agent heartbeat message: {type:"heartbeat", kubeVersion, nodes, agentVersion, profile?}.
 type heartbeatBody struct {
 	Type         string                `json:"type"`
 	KubeVersion  string                `json:"kubeVersion"`
 	AgentVersion string                `json:"agentVersion"`
 	Nodes        []clusters.NodeStatus `json:"nodes"`
+	// Profile is the cluster profile, sent from the first heartbeat on (devzone-agent #28).
+	Profile *clusters.Profile `json:"profile"`
+	// Base is the state of the devzone base: opt-in, bootstrap phase, modules (devzone-agent #29).
+	Base *clusters.Base `json:"base"`
 }
 
 // handleAgentRegister exchanges a registration token for the cluster identity. Without SSO, the token is authoritative.
@@ -136,13 +140,18 @@ func (h *Handler) serveAgent(ctx context.Context, conn *websocket.Conn, cluster 
 				_ = conn.Close(websocket.StatusPolicyViolation, "invalid message")
 				return
 			}
-			info := clusters.AgentInfo{KubeVersion: hb.KubeVersion, AgentVersion: hb.AgentVersion, Nodes: hb.Nodes}
+			info := clusters.AgentInfo{KubeVersion: hb.KubeVersion, AgentVersion: hb.AgentVersion, Nodes: hb.Nodes, Profile: hb.Profile, Base: hb.Base}
 			if err := h.registry.Heartbeat(cluster, info); err != nil {
 				_ = conn.Close(websocket.StatusPolicyViolation, "invalid message")
 				return
 			}
 		case "inventory":
 			if h.auditSvc == nil || !h.auditSvc.Enabled() || h.auditSvc.HandleInventory(cluster.ID, data) != nil {
+				_ = conn.Close(websocket.StatusPolicyViolation, "invalid message")
+				return
+			}
+		case "bootstrap":
+			if h.auditSvc == nil || !h.auditSvc.Enabled() || h.auditSvc.HandleBootstrap(cluster.ID, cluster.Name, data) != nil {
 				_ = conn.Close(websocket.StatusPolicyViolation, "invalid message")
 				return
 			}

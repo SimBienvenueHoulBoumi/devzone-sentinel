@@ -39,6 +39,20 @@ type pendingInstruction struct {
 	expiresAt     time.Time
 }
 
+// clusterView returns the registered cluster with its current state, or ErrClusterNotFound.
+func (s *Service) clusterView(ctx context.Context, clusterID string) (clusters.View, error) {
+	views, err := s.registry.List(ctx)
+	if err != nil {
+		return clusters.View{}, err
+	}
+	for _, v := range views {
+		if v.ID == clusterID {
+			return v, nil
+		}
+	}
+	return clusters.View{}, ErrClusterNotFound
+}
+
 type agentConn struct {
 	ws *websocket.Conn
 	mu sync.Mutex
@@ -63,6 +77,8 @@ type Service struct {
 	conns   map[string]*agentConn
 	pending map[string]pendingInstruction
 	reports map[string]Report
+	// bootstraps holds the latest bootstrap request of each cluster and the agent's answer.
+	bootstraps map[string]BootstrapRequest
 }
 
 // NewService builds the audit service. A nil signer disables the routes; a nil now uses the system clock.
@@ -82,6 +98,8 @@ func NewService(reg *clusters.Registry, signer *Signer, bus events.Publisher, lo
 		conns:    map[string]*agentConn{},
 		pending:  map[string]pendingInstruction{},
 		reports:  map[string]Report{},
+
+		bootstraps: map[string]BootstrapRequest{},
 	}
 }
 
@@ -116,27 +134,23 @@ func (s *Service) Attach(clusterID string, ws *websocket.Conn) func() {
 	}
 }
 
-// Request signs an inventory instruction, queues it on the cluster's active link and records the send in Activity.
+// Request asks the cluster's connected agent for a fresh inventory.
 func (s *Service) Request(ctx context.Context, clusterID, actor string) (Instruction, error) {
 	if !s.Enabled() {
 		return Instruction{}, ErrUnavailable
 	}
-	views, err := s.registry.List(ctx)
+	view, err := s.clusterView(ctx, clusterID)
 	if err != nil {
 		return Instruction{}, err
 	}
-	clusterName := ""
-	for _, v := range views {
-		if v.ID == clusterID {
-			clusterName = v.Name
-			break
-		}
-	}
-	if clusterName == "" {
-		return Instruction{}, ErrClusterNotFound
-	}
+	return s.send(ctx, view, actor, ActionInventory, "")
+}
+
+// send signs an instruction, queues it on the cluster's active link and records the send in Activity.
+func (s *Service) send(ctx context.Context, view clusters.View, actor, action, params string) (Instruction, error) {
+	clusterID, clusterName := view.ID, view.Name
 	actor = cleanActor(actor)
-	ins, err := s.signer.Sign(ActionInventory, s.now())
+	ins, err := s.signer.SignWithParams(action, params, s.now())
 	if err != nil {
 		return Instruction{}, err
 	}

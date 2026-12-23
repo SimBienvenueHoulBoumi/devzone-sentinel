@@ -323,12 +323,27 @@ Réponse :
     "kubeVersion": "v1.31.0",
     "nodes": [
       {"name": "node-1", "ready": true}
-    ]
+    ],
+    "profile": {
+      "distribution": "minikube",
+      "architectures": ["arm64"],
+      "allocatable": {"cpuMillicores": 4000, "memoryBytes": 8589934592},
+      "storageClasses": [{"name": "standard", "provisioner": "k8s.io/minikube-hostpath", "default": true}],
+      "ingressClasses": [],
+      "tools": {"argocd": false, "certManager": false, "traefik": false}
+    },
+    "base": {
+      "allowed": true,
+      "phase": "done",
+      "modules": [{"name": "traefik", "sync": "Synced", "health": "Healthy"}]
+    }
   }
 ]
 ```
 
 - Entrée d'un cluster enregistré : `status` vaut `pending` (aucun message de vie reçu), `connected` (un message de vie a moins de 45 s) ou `unreachable` (sinon) ; `lastSeen` est `null` tant qu'aucun message de vie n'a été reçu.
+- `profile` : profil détecté par l'agent dès sa connexion (distribution, architectures, ressources allouables cumulées, classes de stockage et d'ingress, outils du socle déjà présents) ; `null` tant qu'il n'a pas été reçu. Un message de vie sans profil garde le dernier connu.
+- `base` : état du socle rapporté à chaque message de vie ; `null` pour un agent qui ne le rapporte pas. `allowed` dit si le propriétaire du cluster a autorisé le bootstrap (`devzonectl agent install --allow-bootstrap`) ; `phase` vaut `installing`, `applying`, `done` ou `failed` (avec `error`), absente avant toute installation ; `modules` donne la synchronisation et la santé de l'Application Argo CD de chaque module.
 - `cpu` et `memory` : capacité allouable du nœud, au format Kubernetes (cluster courant seulement).
 - Aucun jeton ni empreinte n'est jamais renvoyé.
 
@@ -398,10 +413,11 @@ Liaison WebSocket de l'agent, maintenue en permanence. **Sans SSO**, authentifi�
 - Chaque message de vie est un texte JSON, envoyé toutes les 15 s environ :
 
 ```json
-{"type": "heartbeat", "kubeVersion": "v1.31.0", "agentVersion": "0.1.0", "nodes": [{"name": "node-1", "ready": true}]}
+{"type": "heartbeat", "kubeVersion": "v1.31.0", "agentVersion": "0.1.0", "nodes": [{"name": "node-1", "ready": true}], "profile": {…}, "base": {…}}
 ```
 
-- Un message dont le `type` n'est ni `heartbeat` ni `inventory`, ou mal formé, ferme la liaison (code WebSocket 1008).
+- `profile` et `base` sont facultatifs et bornés (voir `GET /api/clusters`) ; hors bornes, le message ferme la liaison.
+- Un message dont le `type` n'est ni `heartbeat`, ni `inventory`, ni `bootstrap`, ou mal formé, ferme la liaison (code WebSocket 1008).
 - Le serveur peut envoyer une **instruction signée** sur la même liaison, par exemple après `POST /api/clusters/{id}/audit` :
 
 ```json
@@ -416,8 +432,10 @@ Liaison WebSocket de l'agent, maintenue en permanence. **Sans SSO**, authentifi�
 }
 ```
 
-- La signature est Ed25519 (64 octets, base64url brut) sur la chaîne exacte `id\naction\nnonce\nissuedAt\nexpiresAt` (un saut de ligne entre chaque champ, dates RFC 3339 UTC telles qu'envoyées). L'agent vérifie la clé publique reçue à l'enregistrement, la liste fermée d'actions, une validité de 60 s au plus et l'unicité du nonce.
+- Une instruction peut porter `params` (action `bootstrap` : `"modules=traefik,cert-manager"`), une seule ligne de 1024 octets au plus.
+- La signature est Ed25519 (64 octets, base64url brut) sur la chaîne exacte `id\naction\nnonce\nissuedAt\nexpiresAt`, suivie de `\nparams` si `params` n'est pas vide (un saut de ligne entre chaque champ, dates RFC 3339 UTC telles qu'envoyées). L'agent vérifie la clé publique reçue à l'enregistrement, la liste fermée d'actions, une validité de 60 s au plus et l'unicité du nonce.
 - Pour l'action `inventory`, l'agent répond `{ "type": "inventory", "nonce": "<celui de l'instruction>", "inventory": { … } }`. Le nonce est à usage unique ; toute réponse inconnue, rejouée, expirée ou hors bornes ferme la liaison. La plateforme valide l'inventaire brut puis calcule elle-même les contrôles.
+- Pour l'action `bootstrap`, l'agent répond aussitôt `{ "type": "bootstrap", "nonce": "…", "accepted": true }`, ou `accepted: false` avec `error` parmi `not_allowed`, `invalid_modules`, `busy`. L'avancement suit ensuite dans `base`.
 - Sans message pendant 45 s, la liaison est fermée et le cluster devient `unreachable`.
 - Un événement `cluster` est publié à la première connexion, puis à chaque passage à l'état injoignable.
 - Chaque instruction envoyée publie un événement `cluster` de source `console` dans Activité : le cluster en sujet, l'action et l'auteur dans le message, l'heure de l'événement.
@@ -716,6 +734,48 @@ Répond 404 JSON :
 Cela inclut `GET /` et toute route non documentée ci-dessus. Il n'est servi
 aucune page HTML ni aucun fichier statique par sentinel.
 
+### `POST /api/clusters/{id}/bootstrap`
+
+Demande à l'agent connecté d'installer le socle : Argo CD, puis une Application Argo CD par module choisi. Réservé au **superadmin**. Requiert `AGENT_SIGNING_KEY_FILE`, une liaison active et l'accord du propriétaire du cluster (`base.allowed`).
+
+```json
+{"modules": ["traefik", "cert-manager"]}
+```
+
+Réponse **202** : `{"instructionId": "…", "expiresAt": "…"}`, comme pour l'audit.
+
+- Les modules sont choisis dans le catalogue fermé (voir `GET`) ; l'agent porte les charts et leurs versions, la plateforme n'envoie que des noms.
+- La mémoire demandée (Argo CD et modules) doit tenir dans `profile.allocatable.memoryBytes`.
+- Un événement `cluster` (source `console`) est publié à l'envoi, puis un événement de source `agent` à la réponse : démarrage (`info`) ou refus (`warning`).
+- Erreurs : 400 `{"error":"bad_request"}` (corps illisible ou champ inconnu) ; 400 `{"error":"invalid_modules"}` (liste vide ou module hors catalogue) ; 403 ; 404 ; 405 ; 409 `{"error":"profile_unknown"}` (profil pas encore reçu), `{"error":"bootstrap_not_allowed"}` (pas d'opt-in sur le cluster), `{"error":"insufficient_memory"}` ; 413 au-delà de 4 Kio ; 503 sans clé, sans agent connecté ou registre indisponible.
+
+### `GET /api/clusters/{id}/bootstrap`
+
+Catalogue du socle et dernière demande. Ouvert au rôle `portail` ou `superadmin`.
+
+```json
+{
+  "catalog": [
+    {"name": "traefik", "memoryBytes": 268435456},
+    {"name": "cert-manager", "memoryBytes": 536870912},
+    {"name": "cloudnative-pg", "memoryBytes": 268435456},
+    {"name": "kyverno", "memoryBytes": 1073741824},
+    {"name": "harbor", "memoryBytes": 2147483648}
+  ],
+  "argocdMemoryBytes": 1073741824,
+  "request": {
+    "modules": ["traefik", "cert-manager"],
+    "actor": "alice",
+    "requestedAt": "2026-12-20T12:00:00Z",
+    "answered": true,
+    "accepted": true
+  }
+}
+```
+
+- `request` vaut `null` sans demande ; `answered` reste faux tant que l'agent n'a pas répondu, `error` porte son refus. En mémoire, comme les rapports d'audit.
+- Erreurs : 403 ; 404 si le cluster est inconnu ; 405 ; 503 sans clé ou registre indisponible.
+
 ## Codes d'erreur
 
 | Code HTTP | Corps JSON | Signification |
@@ -725,6 +785,8 @@ aucune page HTML ni aucun fichier statique par sentinel.
 | 403 | `{"error":"forbidden"}` | droits insuffisants |
 | 404 | `{"error":"not_found"}` | route inconnue, ou `POST /api/events` sans `EVENTS_TOKEN` |
 | 422 | `{"error":"validation","fields":[…]}` | demande de déploiement invalide (`POST /api/deployments`, `DELETE` hors cible) |
+| 400 | `{"error":"invalid_modules"}` | modules absents ou hors catalogue (`POST /api/clusters/{id}/bootstrap`) |
+| 409 | `{"error":"profile_unknown"}`, `{"error":"bootstrap_not_allowed"}`, `{"error":"insufficient_memory"}` | bootstrap impossible en l'état du cluster |
 | 405 | `{"error":"method_not_allowed"}` | méthode non prise en charge (`/api/events`) |
 | 413 | `{"error":"payload_too_large"}` | corps de sonde au-delà de 4 Kio |
 | 429 | `{"error":"rate_limited"}` | plus de 60 requêtes de sondes par minute ; plus de 30 requêtes par minute et par adresse sur `/api/agents/*` |
