@@ -739,15 +739,16 @@ aucune page HTML ni aucun fichier statique par sentinel.
 Demande à l'agent connecté d'installer le socle : Argo CD, puis une Application Argo CD par module choisi. Réservé au **superadmin**. Requiert `AGENT_SIGNING_KEY_FILE`, une liaison active et l'accord du propriétaire du cluster (`base.allowed`).
 
 ```json
-{"modules": ["traefik", "cert-manager"]}
+{"modules": ["traefik", "cert-manager", "cloudnative-pg", "zitadel"], "domain": "devzone.example.org", "issuer": "selfsigned"}
 ```
 
 Réponse **202** : `{"instructionId": "…", "expiresAt": "…"}`, comme pour l'audit.
 
-- Les modules sont choisis dans le catalogue fermé (voir `GET`) ; l'agent porte les charts et leurs versions, la plateforme n'envoie que des noms.
+- Les modules sont choisis dans le catalogue fermé (voir `GET`) ; l'agent porte les charts et leurs versions, la plateforme n'envoie que des noms. Les dépendances d'un module (`requires`) doivent être choisies avec lui ; l'agent installe dans l'ordre du catalogue.
+- `domain` (facultatif, exigé par un module `needsDomain`) : nom DNS en minuscules, deux étiquettes au moins ; les modules publient `<module>.<domain>`. `issuer` (facultatif) : seule valeur `selfsigned` (ClusterIssuer autosigné, exige cert-manager). Les deux passent dans les paramètres signés (`modules=…;domain=…;issuer=…`) ; aucun secret n'est envoyé : l'agent les génère dans le cluster.
 - La mémoire demandée (Argo CD et modules) doit tenir dans `profile.allocatable.memoryBytes`.
 - Un événement `cluster` (source `console`) est publié à l'envoi, puis un événement de source `agent` à la réponse : démarrage (`info`) ou refus (`warning`).
-- Erreurs : 400 `{"error":"bad_request"}` (corps illisible ou champ inconnu) ; 400 `{"error":"invalid_modules"}` (liste vide ou module hors catalogue) ; 403 ; 404 ; 405 ; 409 `{"error":"profile_unknown"}` (profil pas encore reçu), `{"error":"bootstrap_not_allowed"}` (pas d'opt-in sur le cluster), `{"error":"insufficient_memory"}` ; 413 au-delà de 4 Kio ; 503 sans clé, sans agent connecté ou registre indisponible.
+- Erreurs : 400 `{"error":"bad_request"}` (corps illisible ou champ inconnu) ; 400 `{"error":"invalid_modules"}` (liste vide, module hors catalogue ou dépendance absente) ; 400 `{"error":"invalid_domain"}` (domaine manquant ou invalide, émetteur inconnu) ; 403 ; 404 ; 405 ; 409 `{"error":"profile_unknown"}` (profil pas encore reçu), `{"error":"bootstrap_not_allowed"}` (pas d'opt-in sur le cluster), `{"error":"insufficient_memory"}` ; 413 au-delà de 4 Kio ; 503 sans clé, sans agent connecté ou registre indisponible.
 
 ### `GET /api/clusters/{id}/bootstrap`
 
@@ -756,15 +757,18 @@ Catalogue du socle et dernière demande. Ouvert au rôle `portail` ou `superadmi
 ```json
 {
   "catalog": [
-    {"name": "traefik", "memoryBytes": 268435456},
-    {"name": "cert-manager", "memoryBytes": 536870912},
-    {"name": "cloudnative-pg", "memoryBytes": 268435456},
-    {"name": "kyverno", "memoryBytes": 1073741824},
-    {"name": "harbor", "memoryBytes": 2147483648}
+    {"name": "traefik", "memoryBytes": 268435456, "requires": [], "needsDomain": false},
+    {"name": "cert-manager", "memoryBytes": 536870912, "requires": [], "needsDomain": false},
+    {"name": "cloudnative-pg", "memoryBytes": 268435456, "requires": [], "needsDomain": false},
+    {"name": "kyverno", "memoryBytes": 1073741824, "requires": [], "needsDomain": false},
+    {"name": "harbor", "memoryBytes": 2147483648, "requires": [], "needsDomain": false},
+    {"name": "zitadel", "memoryBytes": 1610612736, "requires": ["traefik", "cloudnative-pg"], "needsDomain": true},
+    {"name": "nexus", "memoryBytes": 3221225472, "requires": ["traefik"], "needsDomain": true}
   ],
   "argocdMemoryBytes": 1073741824,
   "request": {
     "modules": ["traefik", "cert-manager"],
+    "domain": "devzone.example.org",
     "actor": "alice",
     "requestedAt": "2026-12-20T12:00:00Z",
     "answered": true,
@@ -802,7 +806,8 @@ Réponse **202** : `{"instructionId": "…", "expiresAt": "…"}`. La réponse d
 | 403 | `{"error":"forbidden"}` | droits insuffisants |
 | 404 | `{"error":"not_found"}` | route inconnue, ou `POST /api/events` sans `EVENTS_TOKEN` |
 | 422 | `{"error":"validation","fields":[…]}` | demande de déploiement invalide (`POST /api/deployments`, `DELETE` hors cible) |
-| 400 | `{"error":"invalid_modules"}` | modules absents ou hors catalogue (`POST /api/clusters/{id}/bootstrap`) |
+| 400 | `{"error":"invalid_modules"}` | modules absents, hors catalogue ou dépendance absente (`POST /api/clusters/{id}/bootstrap`) |
+| 400 | `{"error":"invalid_domain"}` | domaine manquant ou invalide, émetteur inconnu (`POST /api/clusters/{id}/bootstrap`) |
 | 409 | `{"error":"profile_unknown"}`, `{"error":"bootstrap_not_allowed"}`, `{"error":"insufficient_memory"}`, `{"error":"module_not_installed"}` | bootstrap ou retrait impossible en l'état du cluster |
 | 405 | `{"error":"method_not_allowed"}` | méthode non prise en charge (`/api/events`) |
 | 413 | `{"error":"payload_too_large"}` | corps de sonde au-delà de 4 Kio |
