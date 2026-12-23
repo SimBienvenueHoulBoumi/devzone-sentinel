@@ -352,3 +352,23 @@ func (s *syncWriter) String() string {
 func wsURL(srv *httptest.Server) string {
 	return "ws" + strings.TrimPrefix(srv.URL, "http") + "/api/agents/connect"
 }
+
+func TestSetupLocalClusterConnectedWithoutRegistry(t *testing.T) {
+	h := NewHandler(nil, nil, nil, "X-Auth-Request-Groups").WithLocalCluster()
+	env := &clusterEnv{h: h}
+	for _, role := range []string{"portail", "superadmin"} {
+		if !clusterConnected(t, env, role) {
+			t.Errorf("role %q: clusterConnected false, want true for a local run", role)
+		}
+	}
+	if rec := env.do(http.MethodGet, "/api/setup", "", "", ""); rec.Code != http.StatusForbidden {
+		t.Errorf("GET /api/setup without role: status %d, want 403", rec.Code)
+	}
+}
+
+func TestSetupWithoutLocalClusterStillUsesRegistry(t *testing.T) {
+	env := newClusterEnv(t)
+	if clusterConnected(t, env, "portail") {
+		t.Error("clusterConnected true with an empty registry, want false")
+	}
+}
