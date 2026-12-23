@@ -50,6 +50,10 @@ type AgentInfo struct {
 	KubeVersion  string
 	AgentVersion string
 	Nodes        []NodeStatus
+	// Profile : profil du cluster (#102), nil tant que l'agent ne l'a pas envoyé.
+	Profile *Profile
+	// Base : état du socle (#102), nil pour un agent sans bootstrap.
+	Base *Base
 }
 
 // Created est le résultat de la création d'un enregistrement. Token n'est renvoyé qu'ici, une seule fois.
@@ -68,6 +72,10 @@ type View struct {
 	LastSeen    *time.Time   `json:"lastSeen"`
 	KubeVersion string       `json:"kubeVersion"`
 	Nodes       []NodeStatus `json:"nodes"`
+	// Profile : profil détecté à la connexion de l'agent (#102), null tant qu'il n'est pas connu.
+	Profile *Profile `json:"profile"`
+	// Base : état du socle rapporté par l'agent (#102), null tant qu'il n'est pas connu.
+	Base *Base `json:"base"`
 }
 
 // presence est l'état d'un agent gardé en mémoire : il ne survit pas au redémarrage, les agents se reconnectent.
@@ -123,6 +131,9 @@ func ValidateAgentInfo(info AgentInfo) error {
 		if len(n.Name) > maxFieldLen {
 			return ErrInvalid
 		}
+	}
+	if !validProfile(info.Profile) || !validBase(info.Base) {
+		return ErrInvalid
 	}
 	return nil
 }
@@ -263,6 +274,10 @@ func (r *Registry) Heartbeat(cluster Cluster, info AgentInfo) error {
 	}
 	p.name = cluster.Name
 	p.lastSeen = r.now()
+	// Un battement sans profil garde le dernier connu : l'agent ne le relit que toutes les 10 min.
+	if info.Profile == nil {
+		info.Profile = p.info.Profile
+	}
 	p.info = info
 	if p.reported != StatusConnected {
 		p.reported = StatusConnected
@@ -318,6 +333,8 @@ func (r *Registry) List(ctx context.Context) ([]View, error) {
 		if p := r.presence[c.ID]; p != nil {
 			v.Status = statusAt(p, now)
 			v.KubeVersion = p.info.KubeVersion
+			v.Profile = p.info.Profile
+			v.Base = p.info.Base
 			if p.info.Nodes != nil {
 				v.Nodes = p.info.Nodes
 			}

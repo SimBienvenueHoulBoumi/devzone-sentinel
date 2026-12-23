@@ -18,10 +18,16 @@ const (
 	InstructionType = "instruction"
 	// ActionInventory asks the agent for the raw inventory of its cluster.
 	ActionInventory = "inventory"
+	// ActionBootstrap asks the agent to install Argo CD and the chosen base modules (opt-in on the cluster).
+	ActionBootstrap = "bootstrap"
+	// MaxParams bounds an instruction's params, like the agent does.
+	MaxParams = 1024
 	// InstructionTTL is how long an instruction remains valid: beyond it, the agent rejects it.
 	InstructionTTL = 60 * time.Second
 	// InventoryType is the type of the agent's inventory response.
 	InventoryType = "inventory"
+	// BootstrapType is the type of the agent's answer to a bootstrap instruction.
+	BootstrapType = "bootstrap"
 )
 
 // ErrInvalidInstruction reports a malformed envelope, one signed by another key, or one outside the contract.
@@ -39,18 +45,25 @@ type Instruction struct {
 	Nonce     string `json:"nonce"`
 	IssuedAt  string `json:"issuedAt"`
 	ExpiresAt string `json:"expiresAt"`
+	// Params are the action's parameters (bootstrap: "modules=a,b"), covered by the signature.
+	Params    string `json:"params,omitempty"`
 	Signature string `json:"signature"`
 }
 
 // ValidAction reports whether action belongs to the closed list of the contract.
 func ValidAction(action string) bool {
-	return action == ActionInventory
+	return action == ActionInventory || action == ActionBootstrap
 }
 
 // Canonical returns the signed bytes: identifier, action, nonce and both dates, separated by newlines.
 // Why a function: the agent must rebuild exactly these bytes to verify the signature.
+// Params come last and only when present, so an instruction without params keeps its former signed bytes.
 func Canonical(ins Instruction) []byte {
-	return []byte(strings.Join([]string{ins.ID, ins.Action, ins.Nonce, ins.IssuedAt, ins.ExpiresAt}, "\n"))
+	fields := []string{ins.ID, ins.Action, ins.Nonce, ins.IssuedAt, ins.ExpiresAt}
+	if ins.Params != "" {
+		fields = append(fields, ins.Params)
+	}
+	return []byte(strings.Join(fields, "\n"))
 }
 
 // Signer holds the platform's Ed25519 private key. The private key is never logged.
@@ -93,11 +106,19 @@ func (s *Signer) PublicKey() string {
 
 // Sign creates a signed instruction with a random identifier and nonce, valid for 60 seconds.
 func (s *Signer) Sign(action string, now time.Time) (Instruction, error) {
+	return s.SignWithParams(action, "", now)
+}
+
+// SignWithParams signs an instruction carrying params: a single line of at most MaxParams bytes.
+func (s *Signer) SignWithParams(action, params string, now time.Time) (Instruction, error) {
 	if s == nil || len(s.priv) != ed25519.PrivateKeySize {
 		return Instruction{}, errors.New("signer not configured")
 	}
 	if !ValidAction(action) {
 		return Instruction{}, fmt.Errorf("action outside contract: %q", action)
+	}
+	if !validParams(params) {
+		return Instruction{}, errors.New("invalid instruction params")
 	}
 	var idBytes [16]byte
 	if _, err := rand.Read(idBytes[:]); err != nil {
@@ -116,6 +137,7 @@ func (s *Signer) Sign(action string, now time.Time) (Instruction, error) {
 		Nonce:     base64.RawURLEncoding.EncodeToString(nonceBytes[:]),
 		IssuedAt:  issued.Format(time.RFC3339Nano),
 		ExpiresAt: expires.Format(time.RFC3339Nano),
+		Params:    params,
 	}
 	ins.Signature = base64.RawURLEncoding.EncodeToString(ed25519.Sign(s.priv, Canonical(ins)))
 	return ins, nil
@@ -127,7 +149,7 @@ func VerifyInstruction(pub ed25519.PublicKey, ins Instruction, now time.Time) er
 	if len(pub) != ed25519.PublicKeySize {
 		return ErrInvalidInstruction
 	}
-	if ins.Type != InstructionType || !ValidAction(ins.Action) || ins.ID == "" || ins.Nonce == "" {
+	if ins.Type != InstructionType || !ValidAction(ins.Action) || ins.ID == "" || ins.Nonce == "" || !validParams(ins.Params) {
 		return ErrInvalidInstruction
 	}
 	sig, err := base64.RawURLEncoding.DecodeString(ins.Signature)
@@ -152,4 +174,9 @@ func VerifyInstruction(pub ed25519.PublicKey, ins Instruction, now time.Time) er
 		return ErrExpiredInstruction
 	}
 	return nil
+}
+
+// validParams bounds params like the agent does: at most MaxParams bytes, on a single line.
+func validParams(params string) bool {
+	return len(params) <= MaxParams && !strings.ContainsAny(params, "\r\n")
 }
