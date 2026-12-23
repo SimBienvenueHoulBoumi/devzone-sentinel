@@ -13,11 +13,12 @@ import (
 const bootstrapBodyLimit = 4 << 10
 
 // bootstrapState est la réponse de GET /api/clusters/{id}/bootstrap : catalogue, mémoire d'Argo CD
-// et dernière demande. L'avancement (phase, modules) vient de la vue du cluster (champ base).
+// dernière demande et dernier retrait de module. L'avancement (phase, modules) vient de la vue du cluster (champ base).
 type bootstrapState struct {
 	Catalog           []audit.Module          `json:"catalog"`
 	ArgoCDMemoryBytes int64                   `json:"argocdMemoryBytes"`
 	Request           *audit.BootstrapRequest `json:"request"`
+	Removal           *audit.RemovalRequest   `json:"removal"`
 }
 
 // handleClusterBootstrap routes /api/clusters/{id}/bootstrap: GET (portal or superadmin) reads the catalog and
@@ -59,6 +60,9 @@ func (h *Handler) handleClusterBootstrap(w http.ResponseWriter, r *http.Request,
 		if req, ok := h.auditSvc.Bootstrap(clusterID); ok {
 			state.Request = &req
 		}
+		if rem, ok := h.auditSvc.Removal(clusterID); ok {
+			state.Removal = &rem
+		}
 		writeJSON(w, http.StatusOK, state)
 		return
 	}
@@ -87,6 +91,33 @@ func (h *Handler) handleClusterBootstrap(w http.ResponseWriter, r *http.Request,
 	})
 }
 
+// handleBootstrapModule routes DELETE /api/clusters/{id}/bootstrap/modules/{name} (superadmin): asks the
+// connected agent to remove the module's Argo CD Application.
+func (h *Handler) handleBootstrapModule(w http.ResponseWriter, r *http.Request, clusterID, module string) {
+	if r.Method != http.MethodDelete {
+		w.Header().Set("Allow", "DELETE")
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		return
+	}
+	if !h.groups(r)["superadmin"] {
+		writeError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	if h.registry == nil || h.auditSvc == nil || !h.auditSvc.Enabled() {
+		writeError(w, http.StatusServiceUnavailable, "unavailable")
+		return
+	}
+	ins, err := h.auditSvc.RequestRemoval(r.Context(), clusterID, deployAuthor(r), module)
+	if err != nil {
+		h.writeBootstrapError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{
+		"instructionId": ins.ID,
+		"expiresAt":     ins.ExpiresAt,
+	})
+}
+
 // writeBootstrapError translates the bootstrap refusals into status codes the console can explain.
 func (h *Handler) writeBootstrapError(w http.ResponseWriter, err error) {
 	switch {
@@ -96,6 +127,8 @@ func (h *Handler) writeBootstrapError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "profile_unknown")
 	case errors.Is(err, audit.ErrBootstrapForbidden):
 		writeError(w, http.StatusConflict, "bootstrap_not_allowed")
+	case errors.Is(err, audit.ErrModuleNotInstalled):
+		writeError(w, http.StatusConflict, "module_not_installed")
 	case errors.Is(err, audit.ErrInsufficientMemory):
 		writeError(w, http.StatusConflict, "insufficient_memory")
 	default:
