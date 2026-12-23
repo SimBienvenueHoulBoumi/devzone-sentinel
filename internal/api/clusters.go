@@ -33,6 +33,13 @@ func (h *Handler) WithClusters(reg *clusters.Registry, platformURL string) *Hand
 	return h
 }
 
+// WithLocalCluster déclare connecté le cluster du kubeconfig : lancement local sans registre (#99).
+// Pourquoi : sans namespace de pod, le registre répond 503 et l'interface garderait la console fermée.
+func (h *Handler) WithLocalCluster() *Handler {
+	h.localCluster = true
+	return h
+}
+
 // handleClusterRegistrations crée un enregistrement de cluster et renvoie son jeton, une seule fois. Réservé au superadmin.
 // Pourquoi le rôle d'abord : un appelant sans droit ne doit rien apprendre de la validité de sa demande.
 func (h *Handler) handleClusterRegistrations(w http.ResponseWriter, r *http.Request) {
@@ -83,8 +90,8 @@ func (h *Handler) handleSetup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
 		return
 	}
-	connected := false
-	if h.registry != nil {
+	connected := h.localCluster
+	if !connected && h.registry != nil {
 		ok, err := h.registry.Connected(r.Context())
 		if err != nil {
 			h.writeClusterError(w, err)
