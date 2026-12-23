@@ -73,6 +73,8 @@ func (h *Handler) handleClusterBootstrap(w http.ResponseWriter, r *http.Request,
 	}
 	var body struct {
 		Modules []string `json:"modules"`
+		Domain  string   `json:"domain"`
+		Issuer  string   `json:"issuer"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -80,7 +82,9 @@ func (h *Handler) handleClusterBootstrap(w http.ResponseWriter, r *http.Request,
 		writeError(w, http.StatusBadRequest, "bad_request")
 		return
 	}
-	ins, err := h.auditSvc.RequestBootstrap(r.Context(), clusterID, deployAuthor(r), body.Modules)
+	ins, err := h.auditSvc.RequestBootstrap(r.Context(), clusterID, deployAuthor(r), audit.BootstrapInput{
+		Modules: body.Modules, Domain: body.Domain, Issuer: body.Issuer,
+	})
 	if err != nil {
 		h.writeBootstrapError(w, err)
 		return
@@ -121,8 +125,10 @@ func (h *Handler) handleBootstrapModule(w http.ResponseWriter, r *http.Request, 
 // writeBootstrapError translates the bootstrap refusals into status codes the console can explain.
 func (h *Handler) writeBootstrapError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, audit.ErrUnknownModule), errors.Is(err, audit.ErrNoModules):
+	case errors.Is(err, audit.ErrUnknownModule), errors.Is(err, audit.ErrNoModules), errors.Is(err, audit.ErrMissingDependency):
 		writeError(w, http.StatusBadRequest, "invalid_modules")
+	case errors.Is(err, audit.ErrInvalidDomain):
+		writeError(w, http.StatusBadRequest, "invalid_domain")
 	case errors.Is(err, audit.ErrNoProfile):
 		writeError(w, http.StatusConflict, "profile_unknown")
 	case errors.Is(err, audit.ErrBootstrapForbidden):

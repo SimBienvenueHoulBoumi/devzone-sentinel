@@ -93,6 +93,9 @@ func TestClusterBootstrapEndToEnd(t *testing.T) {
 		{`{"modules":["traefik","evil"]}`, "invalid_modules"},
 		{`{"modules":[]}`, "invalid_modules"},
 		{`{"modules":["traefik"],"repo":"https://evil"}`, "bad_request"},
+		{`{"modules":["zitadel","traefik"],"domain":"example.org"}`, "invalid_modules"},
+		{`{"modules":["traefik","nexus"]}`, "invalid_domain"},
+		{`{"modules":["traefik"],"domain":"Not A Domain"}`, "invalid_domain"},
 	} {
 		if rec := post(tc.body); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), tc.code) {
 			t.Errorf("%s: %d %s", tc.body, rec.Code, rec.Body.String())
@@ -106,7 +109,7 @@ func TestClusterBootstrapEndToEnd(t *testing.T) {
 		t.Errorf("portal POST: %d", rec.Code)
 	}
 
-	rec := post(`{"modules":["traefik","cert-manager"]}`)
+	rec := post(`{"modules":["traefik","cert-manager"],"domain":"example.org","issuer":"selfsigned"}`)
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("POST bootstrap: %d %s", rec.Code, rec.Body.String())
 	}
@@ -120,7 +123,7 @@ func TestClusterBootstrapEndToEnd(t *testing.T) {
 	if err := json.Unmarshal(data, &ins); err != nil {
 		t.Fatalf("instruction: %v", err)
 	}
-	if ins.Action != audit.ActionBootstrap || ins.Params != "modules=traefik,cert-manager" {
+	if ins.Action != audit.ActionBootstrap || ins.Params != "modules=traefik,cert-manager;domain=example.org;issuer=selfsigned" {
 		t.Fatalf("instruction = %+v", ins)
 	}
 	if err := audit.VerifyInstruction(ed25519.PublicKey(pubBytes), ins, fixed); err != nil {
@@ -128,10 +131,10 @@ func TestClusterBootstrapEndToEnd(t *testing.T) {
 	}
 
 	state := decodeBody(t, env.do(http.MethodGet, path, "", "portail", ""))
-	if req, _ := state["request"].(map[string]any); req == nil || req["answered"] != false || req["actor"] != "alice" {
+	if req, _ := state["request"].(map[string]any); req == nil || req["answered"] != false || req["actor"] != "alice" || req["domain"] != "example.org" {
 		t.Errorf("request before answer = %v", state["request"])
 	}
-	if catalog, _ := state["catalog"].([]any); len(catalog) != 5 {
+	if catalog, _ := state["catalog"].([]any); len(catalog) != 7 {
 		t.Errorf("catalog = %v", state["catalog"])
 	}
 
