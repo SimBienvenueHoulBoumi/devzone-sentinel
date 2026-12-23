@@ -90,5 +90,7 @@ curl -H "X-Auth-Request-Groups: superadmin" http://127.0.0.1:8090/api/apps
 
 - Hors cluster, les réparations sont simulées (`DRY_RUN=true`) tant que `DRY_RUN` n'est pas défini : un lancement
   local ne redémarre aucune application par surprise. `DRY_RUN=false` les rend réelles.
+- Sans `CLUSTERS_CONFIGMAP`, le cluster du contexte `kubectl` compte comme connecté (`/api/setup`) : la console
+  s'ouvre sans agent enregistré.
 - Les droits viennent de l'en-tête `X-Auth-Request-Groups` (`portail`, `superadmin`), posé en production par le SSO.
 - Pour l'interface : `devzone-sentinel-web`, `SENTINEL_API_URL=http://127.0.0.1:8090 DEV_GROUPS=superadmin npm run dev`.

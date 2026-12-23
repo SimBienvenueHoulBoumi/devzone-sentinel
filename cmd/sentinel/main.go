@@ -156,6 +156,11 @@ func main() {
 		WithSettings(settingsSvc).
 		WithClusters(clusterRegistry, platformURL).
 		WithAudit(auditSvc)
+	// En local sans registre, le cluster du kubeconfig compte comme connecté : la console s'ouvre (#99).
+	if outOfCluster && os.Getenv("CLUSTERS_CONFIGMAP") == "" {
+		handler = handler.WithLocalCluster()
+		logger.Info("local run without cluster registry: kubeconfig cluster reported connected")
+	}
 	srv := &http.Server{Addr: cfg.ListenAddr, Handler: handler}
 
 	transitions := watcher.Subscribe()

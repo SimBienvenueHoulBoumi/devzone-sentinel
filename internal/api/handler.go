@@ -44,6 +44,8 @@ type Handler struct {
 	auditSvc *audit.Service
 	// platformURL est l'URL de la plateforme, incluse dans la commande d'installation de l'agent.
 	platformURL string
+	// localCluster : lancement hors cluster sans registre (#99), le cluster du kubeconfig est surveillé directement.
+	localCluster bool
 	// agentLimit limite le débit de /api/agents/*, par adresse.
 	agentLimit   *ipLimiter
 	groupsHeader string
