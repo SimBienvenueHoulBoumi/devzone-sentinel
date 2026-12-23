@@ -417,7 +417,7 @@ Liaison WebSocket de l'agent, maintenue en permanence. **Sans SSO**, authentifi�
 ```
 
 - `profile` et `base` sont facultatifs et bornés (voir `GET /api/clusters`) ; hors bornes, le message ferme la liaison.
-- Un message dont le `type` n'est ni `heartbeat`, ni `inventory`, ni `bootstrap`, ou mal formé, ferme la liaison (code WebSocket 1008).
+- Un message dont le `type` n'est ni `heartbeat`, ni `inventory`, ni `bootstrap`, ni `remove-module`, ou mal formé, ferme la liaison (code WebSocket 1008).
 - Le serveur peut envoyer une **instruction signée** sur la même liaison, par exemple après `POST /api/clusters/{id}/audit` :
 
 ```json
@@ -432,10 +432,10 @@ Liaison WebSocket de l'agent, maintenue en permanence. **Sans SSO**, authentifi�
 }
 ```
 
-- Une instruction peut porter `params` (action `bootstrap` : `"modules=traefik,cert-manager"`), une seule ligne de 1024 octets au plus.
+- Une instruction peut porter `params` (action `bootstrap` : `"modules=traefik,cert-manager"` ; action `remove-module` : `"module=harbor"`), une seule ligne de 1024 octets au plus.
 - La signature est Ed25519 (64 octets, base64url brut) sur la chaîne exacte `id\naction\nnonce\nissuedAt\nexpiresAt`, suivie de `\nparams` si `params` n'est pas vide (un saut de ligne entre chaque champ, dates RFC 3339 UTC telles qu'envoyées). L'agent vérifie la clé publique reçue à l'enregistrement, la liste fermée d'actions, une validité de 60 s au plus et l'unicité du nonce.
 - Pour l'action `inventory`, l'agent répond `{ "type": "inventory", "nonce": "<celui de l'instruction>", "inventory": { … } }`. Le nonce est à usage unique ; toute réponse inconnue, rejouée, expirée ou hors bornes ferme la liaison. La plateforme valide l'inventaire brut puis calcule elle-même les contrôles.
-- Pour l'action `bootstrap`, l'agent répond aussitôt `{ "type": "bootstrap", "nonce": "…", "accepted": true }`, ou `accepted: false` avec `error` parmi `not_allowed`, `invalid_modules`, `busy`. L'avancement suit ensuite dans `base`.
+- Pour l'action `bootstrap`, l'agent répond aussitôt `{ "type": "bootstrap", "nonce": "…", "accepted": true }`, ou `accepted: false` avec `error` parmi `not_allowed`, `invalid_modules`, `busy`. L'avancement suit ensuite dans `base`. L'action `remove-module` reçoit la même réponse, de type `remove-module`.
 - Sans message pendant 45 s, la liaison est fermée et le cluster devient `unreachable`.
 - Un événement `cluster` est publié à la première connexion, puis à chaque passage à l'état injoignable.
 - Chaque instruction envoyée publie un événement `cluster` de source `console` dans Activité : le cluster en sujet, l'action et l'auteur dans le message, l'heure de l'événement.
@@ -769,12 +769,29 @@ Catalogue du socle et dernière demande. Ouvert au rôle `portail` ou `superadmi
     "requestedAt": "2026-12-20T12:00:00Z",
     "answered": true,
     "accepted": true
+  },
+  "removal": {
+    "module": "harbor",
+    "actor": "alice",
+    "requestedAt": "2026-12-20T12:10:00Z",
+    "answered": true,
+    "accepted": false,
+    "error": "busy"
   }
 }
 ```
 
-- `request` vaut `null` sans demande ; `answered` reste faux tant que l'agent n'a pas répondu, `error` porte son refus. En mémoire, comme les rapports d'audit.
+- `request` vaut `null` sans demande ; `removal` (dernier retrait de module) vaut `null` sans retrait ; `answered` reste faux tant que l'agent n'a pas répondu, `error` porte son refus. En mémoire, comme les rapports d'audit.
 - Erreurs : 403 ; 404 si le cluster est inconnu ; 405 ; 503 sans clé ou registre indisponible.
+
+### `DELETE /api/clusters/{id}/bootstrap/modules/{name}`
+
+Demande à l'agent connecté de retirer un module du socle : il supprime l'Application Argo CD `devzone-{name}`, dont le finalizer retire ensuite les ressources. Réservé au **superadmin**. Mêmes prérequis que `POST`.
+
+Réponse **202** : `{"instructionId": "…", "expiresAt": "…"}`. La réponse de l'agent est lue dans `removal` (`GET`) ; le module disparaît de `base.modules` une fois l'Application supprimée.
+
+- Un événement `cluster` de source `agent` est publié à la réponse : retrait (`info`) ou refus (`warning`, `not_allowed`, `invalid_modules` ou `busy` pendant une installation).
+- Erreurs : 400 `{"error":"invalid_modules"}` (module hors catalogue) ; 403 ; 404 ; 405 ; 409 `{"error":"bootstrap_not_allowed"}`, `{"error":"module_not_installed"}` (absent de `base.modules`) ; 503 sans clé, sans agent connecté ou registre indisponible.
 
 ## Codes d'erreur
 
@@ -786,7 +803,7 @@ Catalogue du socle et dernière demande. Ouvert au rôle `portail` ou `superadmi
 | 404 | `{"error":"not_found"}` | route inconnue, ou `POST /api/events` sans `EVENTS_TOKEN` |
 | 422 | `{"error":"validation","fields":[…]}` | demande de déploiement invalide (`POST /api/deployments`, `DELETE` hors cible) |
 | 400 | `{"error":"invalid_modules"}` | modules absents ou hors catalogue (`POST /api/clusters/{id}/bootstrap`) |
-| 409 | `{"error":"profile_unknown"}`, `{"error":"bootstrap_not_allowed"}`, `{"error":"insufficient_memory"}` | bootstrap impossible en l'état du cluster |
+| 409 | `{"error":"profile_unknown"}`, `{"error":"bootstrap_not_allowed"}`, `{"error":"insufficient_memory"}`, `{"error":"module_not_installed"}` | bootstrap ou retrait impossible en l'état du cluster |
 | 405 | `{"error":"method_not_allowed"}` | méthode non prise en charge (`/api/events`) |
 | 413 | `{"error":"payload_too_large"}` | corps de sonde au-delà de 4 Kio |
 | 429 | `{"error":"rate_limited"}` | plus de 60 requêtes de sondes par minute ; plus de 30 requêtes par minute et par adresse sur `/api/agents/*` |
