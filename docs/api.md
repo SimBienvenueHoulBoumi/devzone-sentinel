@@ -798,6 +798,50 @@ Réponse **202** : `{"instructionId": "…", "expiresAt": "…"}`. La réponse d
 - Un événement `cluster` de source `agent` est publié à la réponse : retrait (`info`) ou refus (`warning`, `not_allowed`, `invalid_modules` ou `busy` pendant une installation).
 - Erreurs : 400 `{"error":"invalid_modules"}` (module hors catalogue) ; 403 ; 404 ; 405 ; 409 `{"error":"bootstrap_not_allowed"}`, `{"error":"module_not_installed"}` (absent de `base.modules`) ; 503 sans clé, sans agent connecté ou registre indisponible.
 
+### `GET /api/members`
+
+Membres de la plateforme et rôles proposés, lus dans Zitadel (source de vérité, aucun état gardé par sentinel).
+Un membre est un utilisateur qui a une autorisation (grant) sur le projet Zitadel de la plateforme ; ses rôles
+sont ceux de cette autorisation (claim `groups`). Exige le rôle `superadmin`, sinon 403.
+
+Réglage (variables d'environnement) : `ZITADEL_URL`, `ZITADEL_PROJECT_ID`, `ZITADEL_TOKEN_FILE` (jeton du compte de
+service, relu à chaque appel), facultatifs `ZITADEL_HOST` (en-tête Host si l'adresse est interne) et
+`ZITADEL_CA_FILE` (autorité de la plateforme). Sans eux, toutes les routes `/api/members` répondent 503.
+
+```json
+{
+  "roles": [{"key": "portail", "displayName": "Portail des services"}, {"key": "superadmin", "displayName": "Superadmin"}],
+  "members": [
+    {"id": "2840…", "userName": "ada@example.org", "email": "ada@example.org", "displayName": "Ada Lovelace",
+     "roles": ["portail"], "state": "active"}
+  ]
+}
+```
+
+`state` : `active`, `inactive` (désactivé) ou `invited` (invitation envoyée, compte pas encore initialisé).
+
+### `POST /api/members`
+
+Invite un membre : crée son compte (identifiant = e-mail), Zitadel lui envoie le code d'invitation, puis lui accorde
+les rôles. Corps strict : `{"email","givenName","familyName","roles":[…]}` (au moins un rôle, tous du projet).
+Réponse 201 : le membre, `state: "invited"`. Refus : 422 `{"error":"validation","fields":[…]}`,
+409 `member_exists` (compte déjà présent pour cet e-mail).
+
+### `PATCH /api/members/{id}`
+
+Change les rôles et/ou l'activation : `{"roles":[…]}`, `{"active":false}` ou les deux. Réponse 200 : le membre.
+Refus : 404 `not_found` ; 422 (aucun champ, aucun rôle, rôle inconnu, activation d'une invitation en attente) ;
+409 `self_lockout` si le superadmin connecté se retire son rôle `superadmin` ou se désactive
+(identité lue dans `X-Auth-Request-User` et `X-Auth-Request-Email`).
+
+### `DELETE /api/members/{id}`
+
+Retire l'accès du membre à la plateforme (suppression de son autorisation) ; son compte Zitadel reste.
+Réponse 204. Refus : 404 `not_found`, 409 `self_lockout` (soi-même).
+
+Écritures limitées à 30 par minute (429 `rate_limited`). Un échec de Zitadel répond 502 `directory_error`,
+le détail ne sortant que dans les journaux.
+
 ## Codes d'erreur
 
 | Code HTTP | Corps JSON | Signification |
@@ -809,6 +853,8 @@ Réponse **202** : `{"instructionId": "…", "expiresAt": "…"}`. La réponse d
 | 422 | `{"error":"validation","fields":[…]}` | demande de déploiement invalide (`POST /api/deployments`, `DELETE` hors cible) |
 | 400 | `{"error":"invalid_modules"}` | modules absents, hors catalogue ou dépendance absente (`POST /api/clusters/{id}/bootstrap`) |
 | 400 | `{"error":"invalid_domain"}` | domaine manquant ou invalide, émetteur inconnu (`POST /api/clusters/{id}/bootstrap`) |
+| 409 | `{"error":"self_lockout"}`, `{"error":"member_exists"}` | gestion des membres : se retirer soi-même l'accès, compte déjà présent |
+| 502 | `{"error":"directory_error"}` | échec de Zitadel (gestion des membres) |
 | 409 | `{"error":"profile_unknown"}`, `{"error":"bootstrap_not_allowed"}`, `{"error":"insufficient_memory"}`, `{"error":"module_not_installed"}` | bootstrap ou retrait impossible en l'état du cluster |
 | 405 | `{"error":"method_not_allowed"}` | méthode non prise en charge (`/api/events`) |
 | 413 | `{"error":"payload_too_large"}` | corps de sonde au-delà de 4 Kio |
