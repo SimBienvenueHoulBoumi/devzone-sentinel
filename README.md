@@ -77,3 +77,18 @@ Conception complète : [docs/conception.md](docs/conception.md).
 ```bash
 go vet ./... && go test ./...
 ```
+
+### Lancer l'API en local
+
+Hors d'un pod, sentinel utilise la configuration de `kubectl` (`KUBECONFIG`, sinon `~/.kube/config`, contexte
+courant) : l'API tourne sur le poste, branchée sur le cluster de ce contexte.
+
+```bash
+LISTEN_ADDR=127.0.0.1:8090 go run ./cmd/sentinel
+curl -H "X-Auth-Request-Groups: superadmin" http://127.0.0.1:8090/api/apps
+```
+
+- Hors cluster, les réparations sont simulées (`DRY_RUN=true`) tant que `DRY_RUN` n'est pas défini : un lancement
+  local ne redémarre aucune application par surprise. `DRY_RUN=false` les rend réelles.
+- Les droits viennent de l'en-tête `X-Auth-Request-Groups` (`portail`, `superadmin`), posé en production par le SSO.
+- Pour l'interface : `devzone-sentinel-web`, `SENTINEL_API_URL=http://127.0.0.1:8090 DEV_GROUPS=superadmin npm run dev`.
