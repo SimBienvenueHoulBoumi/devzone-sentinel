@@ -121,3 +121,37 @@ func TestLoadSigner(t *testing.T) {
 		t.Fatal("missing file accepted")
 	}
 }
+
+func TestParamsAreSignedAndBounded(t *testing.T) {
+	seed := make([]byte, ed25519.SeedSize)
+	signer, err := NewSigner(seed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubBytes, _ := base64.RawURLEncoding.DecodeString(signer.PublicKey())
+	pub := ed25519.PublicKey(pubBytes)
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+
+	ins, err := signer.SignWithParams(ActionBootstrap, "modules=traefik", now)
+	if err != nil {
+		t.Fatalf("SignWithParams: %v", err)
+	}
+	if err := VerifyInstruction(pub, ins, now); err != nil {
+		t.Errorf("signed params refused: %v", err)
+	}
+	ins.Params = "modules=harbor"
+	if err := VerifyInstruction(pub, ins, now); err == nil {
+		t.Error("tampered params accepted")
+	}
+	if _, err := signer.SignWithParams(ActionBootstrap, "a\nb", now); err == nil {
+		t.Error("params with a newline signed")
+	}
+	if _, err := signer.SignWithParams(ActionBootstrap, strings.Repeat("a", MaxParams+1), now); err == nil {
+		t.Error("params too long signed")
+	}
+	// Without params the signed bytes are unchanged, so agents that predate params still verify inventory.
+	plain := Instruction{ID: "i", Action: ActionInventory, Nonce: "n", IssuedAt: "a", ExpiresAt: "b"}
+	if string(Canonical(plain)) != "i\ninventory\nn\na\nb" {
+		t.Errorf("canonical without params = %q", Canonical(plain))
+	}
+}
