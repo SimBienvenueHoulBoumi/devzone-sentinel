@@ -79,6 +79,8 @@ type Service struct {
 	reports map[string]Report
 	// bootstraps holds the latest bootstrap request of each cluster and the agent's answer.
 	bootstraps map[string]BootstrapRequest
+	// removals holds the latest module removal of each cluster and the agent's answer.
+	removals map[string]RemovalRequest
 }
 
 // NewService builds the audit service. A nil signer disables the routes; a nil now uses the system clock.
@@ -100,6 +102,7 @@ func NewService(reg *clusters.Registry, signer *Signer, bus events.Publisher, lo
 		reports:  map[string]Report{},
 
 		bootstraps: map[string]BootstrapRequest{},
+		removals:   map[string]RemovalRequest{},
 	}
 }
 

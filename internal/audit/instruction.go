@@ -20,6 +20,8 @@ const (
 	ActionInventory = "inventory"
 	// ActionBootstrap asks the agent to install Argo CD and the chosen base modules (opt-in on the cluster).
 	ActionBootstrap = "bootstrap"
+	// ActionRemoveModule asks the agent to remove one base module (devzone-agent #37).
+	ActionRemoveModule = "remove-module"
 	// MaxParams bounds an instruction's params, like the agent does.
 	MaxParams = 1024
 	// InstructionTTL is how long an instruction remains valid: beyond it, the agent rejects it.
@@ -28,6 +30,8 @@ const (
 	InventoryType = "inventory"
 	// BootstrapType is the type of the agent's answer to a bootstrap instruction.
 	BootstrapType = "bootstrap"
+	// RemoveModuleType is the type of the agent's answer to a remove-module instruction.
+	RemoveModuleType = "remove-module"
 )
 
 // ErrInvalidInstruction reports a malformed envelope, one signed by another key, or one outside the contract.
@@ -45,14 +49,14 @@ type Instruction struct {
 	Nonce     string `json:"nonce"`
 	IssuedAt  string `json:"issuedAt"`
 	ExpiresAt string `json:"expiresAt"`
-	// Params are the action's parameters (bootstrap: "modules=a,b"), covered by the signature.
+	// Params are the action's parameters (bootstrap: "modules=a,b"; remove-module: "module=a"), covered by the signature.
 	Params    string `json:"params,omitempty"`
 	Signature string `json:"signature"`
 }
 
 // ValidAction reports whether action belongs to the closed list of the contract.
 func ValidAction(action string) bool {
-	return action == ActionInventory || action == ActionBootstrap
+	return action == ActionInventory || action == ActionBootstrap || action == ActionRemoveModule
 }
 
 // Canonical returns the signed bytes: identifier, action, nonce and both dates, separated by newlines.
