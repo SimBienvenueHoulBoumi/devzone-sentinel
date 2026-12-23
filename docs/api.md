@@ -824,7 +824,7 @@ service, relu à chaque appel), facultatifs `ZITADEL_HOST` (en-tête Host si l'a
 
 Invite un membre : crée son compte (identifiant = e-mail), Zitadel lui envoie le code d'invitation, puis lui accorde
 les rôles. Corps strict : `{"email","givenName","familyName","roles":[…]}` (au moins un rôle, tous du projet).
-Réponse 201 : le membre, `state: "invited"`. Refus : 422 `{"error":"validation","fields":[…]}`,
+Réponse 201 : le membre, `state: "invited"`. Refus : 422 `{"error":"validation","fields":[{"field":"email","message":"invalid"}]}`,
 409 `member_exists` (compte déjà présent pour cet e-mail).
 
 ### `PATCH /api/members/{id}`

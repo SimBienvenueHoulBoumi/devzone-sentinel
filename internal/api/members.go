@@ -139,7 +139,12 @@ func writeMembersError(w http.ResponseWriter, err error) {
 	var verr *members.ValidationError
 	switch {
 	case errors.As(err, &verr):
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "validation", "fields": verr.Fields})
+		// Même forme que les autres validations de l'API : {field, message}, message en code stable.
+		fields := make([]map[string]string, 0, len(verr.Fields))
+		for _, f := range verr.Fields {
+			fields = append(fields, map[string]string{"field": f, "message": "invalid"})
+		}
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "validation", "fields": fields})
 	case errors.Is(err, members.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found")
 	case errors.Is(err, members.ErrSelfLockout):

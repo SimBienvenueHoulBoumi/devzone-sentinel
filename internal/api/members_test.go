@@ -69,7 +69,7 @@ func TestMembersListAndInvite(t *testing.T) {
 		t.Errorf("POST = %d %s", rec.Code, rec.Body)
 	}
 	for body, want := range map[string]string{
-		`{"email":"bad","givenName":"","familyName":"x","roles":[]}`:                         `"fields":["email","givenName","roles"]`,
+		`{"email":"bad","givenName":"","familyName":"x","roles":[]}`:                         `"fields":[{"field":"email","message":"invalid"},{"field":"givenName","message":"invalid"},{"field":"roles","message":"invalid"}]`,
 		`{"email":"taken@example.org","givenName":"T","familyName":"K","roles":["portail"]}`: `"error":"member_exists"`,
 		`{"email":"grace@example.org","role":"root"}`:                                        `"error":"bad_request"`,
 	} {
