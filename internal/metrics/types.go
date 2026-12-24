@@ -2,10 +2,12 @@ package metrics
 
 import "time"
 
-// Métriques suivies : CPU et mémoire.
+// Métriques suivies : CPU et mémoire consommés, et mémoire déclarée (requests des pods en marche).
+// Pourquoi la mémoire déclarée : c'est ce que l'ordonnanceur voit ; l'écart avec l'usage est la mémoire non réservée.
 const (
-	MetricCPU    = "cpu"
-	MetricMemory = "memory"
+	MetricCPU           = "cpu"
+	MetricMemory        = "memory"
+	MetricMemoryRequest = "memory_request"
 )
 
 // Portées d'une série : un nœud, un namespace ou une application.
@@ -76,7 +78,7 @@ func UnitFor(metric, scope string) string {
 	if scope == ScopeNode {
 		return UnitPercent
 	}
-	if metric == MetricMemory {
+	if metric == MetricMemory || metric == MetricMemoryRequest {
 		return UnitBytes
 	}
 	return UnitMillicores

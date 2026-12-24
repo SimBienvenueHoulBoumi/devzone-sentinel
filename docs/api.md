@@ -127,7 +127,7 @@ Retourne les séries d'usage CPU et mémoire collectées par sentinel (voir `doc
 Exige le rôle `superadmin`, sinon 403.
 
 Paramètres de requête (tous validés, toute valeur invalide donne 400) :
-- `metric` (requis) : `cpu` ou `memory`.
+- `metric` (requis) : `cpu`, `memory` ou `memory_request` (mémoire déclarée : requests des pods actifs, par `namespace` ou `app` seulement ; un namespace qui ne déclare rien vaut 0).
 - `scope` (requis) : `node`, `namespace` ou `app`.
 - `name` (facultatif) : ne garder que la série portant ce nom. Pour `app`, le nom est `<namespace>/<application>`.
 - `range` (défaut `1h`, max `24h`) : fenêtre remontant depuis maintenant. Durée Go (`30m`, `6h`, `24h`) ; `d` n'est pas accepté.
@@ -135,7 +135,7 @@ Paramètres de requête (tous validés, toute valeur invalide donne 400) :
 
 Unité des valeurs :
 - `scope=node` : `percent`, pourcentage de l'allouable du nœud (CPU ou mémoire) ;
-- `scope=namespace` ou `scope=app` : `millicores` pour `cpu` (1000 = un cœur), `bytes` pour `memory`.
+- `scope=namespace` ou `scope=app` : `millicores` pour `cpu` (1000 = un cœur), `bytes` pour `memory` et `memory_request`.
 
 Chaque point est un couple `[unix_secondes, valeur]`, dans l'ordre chronologique. Une série sans point dans la
 fenêtre est omise. Sans metrics-server, `series` est une liste vide (jamais d'erreur).
