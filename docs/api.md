@@ -364,7 +364,7 @@ Requête :
 ```
 
 - `name` : minuscules, chiffres, `-` ou `_`, 63 caractères au plus ; `environment` : `dev`, `recette` ou `prod`.
-- `configRepo` (facultatif) : dépôt de configuration que suit Argo CD sur le cluster. `url` en `https://`, `ssh://` ou `utilisateur@hôte:chemin`, sans espace ni métacaractère shell ; `branch` et `path` facultatifs (défauts de devzonectl : `main` et `.`), `path` relatif et sans `..`. Aucun identifiant : un dépôt privé reçoit le sien sur le poste de l'utilisateur (`--config-repo-token-file` ou `--config-repo-ssh-key`).
+- `configRepo` (facultatif) : dépôt de configuration que suit Argo CD sur le cluster. `url` en `https://`, `ssh://` ou `utilisateur@hôte:chemin`, sans espace ni métacaractère shell ; `branch` et `path` facultatifs (défauts de devzonectl : `main` et `.`), `path` relatif et sans `..`. `appNamespaces` (facultatif) : namespaces dont Argo CD suit aussi les Applications (`--config-app-namespaces`), noms DNS, sans `argocd`, au plus 10. Dépôt privé : `access` vaut `token` ou `ssh` et `credentialFile` donne le chemin du fichier sur le poste de l'utilisateur (`~` accepté), repris dans `--config-repo-token-file` ou `--config-repo-ssh-key`. Aucun identifiant ne passe par la console, seulement ce chemin.
 
 Réponse 201 :
 
@@ -447,11 +447,13 @@ Liaison WebSocket de l'agent, maintenue en permanence. **Sans SSO**, authentifi�
 
 ### `GET /api/setup`
 
-Indique si l'installation a au moins un cluster connecté. Portail ou superadmin ; 403 sinon.
+Indique si l'installation a au moins un cluster connecté, et si son socle est installé. Portail ou superadmin ; 403 sinon.
 
 ```json
-{"clusterConnected": true}
+{"clusterConnected": true, "baseReady": false}
 ```
+
+`baseReady` est vrai quand un cluster connecté rapporte son socle installé (phase `done`, ou modules rapportés sans phase après un redémarrage de l'agent), et toujours vrai en lancement local. La console reste sur l'onboarding tant qu'il est faux : tout est configuré avant l'accès au tableau de bord.
 
 Vrai dès qu'au moins un cluster est « connecté » au sens de `GET /api/clusters`. Les états (connexions, derniers messages de vie) sont en mémoire : ils repartent de zéro au redémarrage de sentinel, les agents se reconnectent.
 

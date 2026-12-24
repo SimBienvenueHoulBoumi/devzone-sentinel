@@ -8,12 +8,26 @@ import (
 )
 
 // configRepoBody est le dépôt de configuration que suivra Argo CD sur le cluster (devzone-agent #70).
-// Aucun identifiant : un dépôt privé reçoit le sien sur le poste de l'utilisateur, jamais par la console.
+// Aucun identifiant : un dépôt privé reçoit le sien sur le poste de l'utilisateur, jamais par la console ;
+// seul le chemin du fichier qui le contient (CredentialFile) entre dans la commande.
 type configRepoBody struct {
 	URL    string `json:"url"`
 	Branch string `json:"branch,omitempty"`
 	Path   string `json:"path,omitempty"`
+	// AppNamespaces : namespaces dont Argo CD suit aussi les Applications (devzone-agent #75).
+	AppNamespaces []string `json:"appNamespaces,omitempty"`
+	// Access : accès au dépôt privé, jeton (fichier) ou clé SSH ; vide pour un dépôt public.
+	Access         string `json:"access,omitempty"`
+	CredentialFile string `json:"credentialFile,omitempty"`
 }
+
+// Accès à un dépôt privé.
+const (
+	repoAccessToken = "token"
+	repoAccessSSH   = "ssh"
+	// maxAppNamespaces : même borne que devzonectl.
+	maxAppNamespaces = 10
+)
 
 var (
 	// Caractères sûrs dans une commande shell copiée telle quelle : aucun guillemet, espace ni métacaractère.
@@ -21,6 +35,9 @@ var (
 	repoScpLikeRe  = regexp.MustCompile(`^[A-Za-z0-9._-]+@[A-Za-z0-9.-]+:[A-Za-z0-9._/~-]+$`)
 	repoBranchRe   = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,255}$`)
 	repoPathRe     = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,255}$`)
+	namespaceRe    = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
+	// Chemin sur le poste de l'utilisateur : ~ accepté (développé par le shell), rien d'autre à interpréter.
+	credentialFileRe = regexp.MustCompile(`^~?[A-Za-z0-9._/-]{1,255}$`)
 )
 
 // validConfigRepo applique les règles de devzonectl (https, ssh:// ou utilisateur@hôte:chemin ; branche sûre ;
@@ -44,7 +61,33 @@ func validConfigRepo(r configRepoBody) bool {
 			return false
 		}
 	}
+	return validAppNamespaces(r.AppNamespaces) && validAccess(r.Access, r.CredentialFile)
+}
+
+func validAppNamespaces(namespaces []string) bool {
+	if len(namespaces) > maxAppNamespaces {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, ns := range namespaces {
+		if !namespaceRe.MatchString(ns) || ns == "argocd" || seen[ns] {
+			return false
+		}
+		seen[ns] = true
+	}
 	return true
+}
+
+// validAccess : sans accès, aucun fichier ; avec un accès (jeton ou clé SSH), le chemin de son fichier.
+func validAccess(access, file string) bool {
+	switch access {
+	case "":
+		return file == ""
+	case repoAccessToken, repoAccessSSH:
+		return credentialFileRe.MatchString(file) && !strings.Contains(file, "..")
+	default:
+		return false
+	}
 }
 
 // installCommand : commande d'installation de l'agent. L'opt-in au bootstrap est toujours présent : Argo CD,
@@ -59,6 +102,15 @@ func installCommand(platformURL, token string, repo *configRepoBody) string {
 		}
 		if repo.Path != "" {
 			b.WriteString(" --config-path " + repo.Path)
+		}
+		if len(repo.AppNamespaces) > 0 {
+			b.WriteString(" --config-app-namespaces " + strings.Join(repo.AppNamespaces, ","))
+		}
+		switch repo.Access {
+		case repoAccessToken:
+			b.WriteString(" --config-repo-token-file " + repo.CredentialFile)
+		case repoAccessSSH:
+			b.WriteString(" --config-repo-ssh-key " + repo.CredentialFile)
 		}
 	}
 	return b.String()
