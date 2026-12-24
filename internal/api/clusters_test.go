@@ -451,6 +451,7 @@ func TestRegistrationCommandCarriesTheRepositoryAccess(t *testing.T) {
 	env := newClusterEnv(t)
 	cases := map[string]string{
 		`{"url":"https://github.com/team/config.git","path":"apps","appNamespaces":["devzone-argocd"],"access":"token","credentialFile":"~/.devzone/config-repo-token"}`: " --config-repo https://github.com/team/config.git --config-path apps --config-app-namespaces devzone-argocd --config-repo-token-file ~/.devzone/config-repo-token",
+		`{"url":"https://github.com/team/config.git","access":"token","credentialFile":"~/t","credsPrefix":"https://github.com/team/"}`:                                  " --config-repo https://github.com/team/config.git --config-repo-token-file ~/t --config-repo-creds-prefix https://github.com/team/",
 		`{"url":"git@github.com:team/config.git","access":"ssh","credentialFile":"~/.ssh/id_ed25519"}`:                                                                   " --config-repo git@github.com:team/config.git --config-repo-ssh-key ~/.ssh/id_ed25519",
 	}
 	for repo, suffix := range cases {
@@ -475,6 +476,9 @@ func TestRegistrationRefusesAnInvalidRepositoryAccess(t *testing.T) {
 		`{"url":"https://h/r.git","credentialFile":"f"}`,
 		`{"url":"https://h/r.git","access":"ssh","credentialFile":"~/k;rm -rf"}`,
 		`{"url":"https://h/r.git","access":"ssh","credentialFile":"../../k"}`,
+		`{"url":"https://github.com/team/config.git","credsPrefix":"https://github.com/team/"}`,
+		`{"url":"https://github.com/team/config.git","access":"token","credentialFile":"f","credsPrefix":"https://github.com/"}`,
+		`{"url":"https://github.com/team/config.git","access":"token","credentialFile":"f","credsPrefix":"https://github.com/other/"}`,
 	} {
 		rec := env.do(http.MethodPost, "/api/clusters/registrations", `{"name":"mac","environment":"dev","configRepo":`+repo+`}`, "superadmin", "")
 		if rec.Code != http.StatusBadRequest {
