@@ -59,6 +59,9 @@ func TestCatalogExposesDependencies(t *testing.T) {
 		if m.Requires == nil {
 			t.Errorf("%s: requires is null", m.Name)
 		}
+		if m.Name == "gitlab" && (!m.NeedsDomain || len(m.Requires) != 2 || m.Requires[1] != "cloudnative-pg") {
+			t.Errorf("gitlab module = %+v", m)
+		}
 		if m.Name == "devzone-org-operator" && (!m.NeedsDomain || len(m.Requires) != 1 || m.Requires[0] != "zitadel") {
 			t.Errorf("operator module = %+v", m)
 		}
