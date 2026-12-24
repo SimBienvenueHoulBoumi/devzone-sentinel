@@ -147,14 +147,16 @@ func (c *Collector) collectNodes(ctx context.Context, now time.Time) {
 // collectPods agrège l'usage des pods par namespace et par application.
 // Pourquoi lister les pods en plus des métriques : metrics.k8s.io ne porte pas les labels, qui servent à nommer l'application.
 func (c *Collector) collectPods(ctx context.Context, now time.Time) {
-	var usage podMetricsJSON
-	if err := c.fetchMetrics(ctx, podMetricsPath, &usage); err != nil {
-		c.logFetchError("pods", err)
-		return
-	}
 	pods, err := c.src.ListPods(ctx)
 	if err != nil {
 		c.logger.Warn("liste des pods impossible, usage des pods ignoré", "err", err)
+		return
+	}
+	// La mémoire déclarée ne dépend pas de metrics-server : elle est enregistrée même sans lui.
+	c.appendRequests(now, pods)
+	var usage podMetricsJSON
+	if err := c.fetchMetrics(ctx, podMetricsPath, &usage); err != nil {
+		c.logFetchError("pods", err)
 		return
 	}
 
@@ -189,6 +191,32 @@ func (c *Collector) collectPods(ctx context.Context, now time.Time) {
 
 	c.appendGroup(now, ScopeNamespace, nsCPU, nsMem)
 	c.appendGroup(now, ScopeApp, appCPU, appMem)
+}
+
+// appendRequests enregistre la mémoire déclarée (requests) des pods actifs, par namespace et par application.
+// Pourquoi les pods terminés sont exclus : ils ne réservent plus rien sur le nœud.
+// Pourquoi une valeur nulle est gardée : un namespace qui ne déclare rien est justement ce qu'on veut voir.
+func (c *Collector) appendRequests(now time.Time, pods []corev1.Pod) {
+	ns, apps := map[string]float64{}, map[string]float64{}
+	for _, p := range pods {
+		if p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
+			continue
+		}
+		var req float64
+		for _, ct := range p.Spec.Containers {
+			if q, ok := ct.Resources.Requests[corev1.ResourceMemory]; ok {
+				req += float64(q.Value())
+			}
+		}
+		ns[p.Namespace] += req
+		apps[p.Namespace+"/"+appName(p)] += req
+	}
+	for name, v := range ns {
+		c.store.Append(SeriesKey{Metric: MetricMemoryRequest, Scope: ScopeNamespace, Name: name, Unit: UnitBytes}, now, v)
+	}
+	for name, v := range apps {
+		c.store.Append(SeriesKey{Metric: MetricMemoryRequest, Scope: ScopeApp, Name: name, Unit: UnitBytes}, now, v)
+	}
 }
 
 // appendGroup enregistre les totaux d'un groupe (namespace ou application), en valeur brute.

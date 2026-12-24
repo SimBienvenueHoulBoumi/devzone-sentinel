@@ -195,3 +195,33 @@ func TestAppName(t *testing.T) {
 		})
 	}
 }
+
+// Pourquoi : la mémoire déclarée est ce que voit l'ordonnanceur ; elle doit être enregistrée même sans
+// metrics-server, et un namespace qui ne déclare rien doit apparaître à zéro.
+func TestCollectDeclaredMemory(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	store := NewStore(time.Hour, time.Minute)
+	withRequest := func(ns, name, mem string, phase corev1.PodPhase) corev1.Pod {
+		return corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, Labels: map[string]string{"app.kubernetes.io/name": name}},
+			Spec: corev1.PodSpec{Containers: []corev1.Container{{Resources: corev1.ResourceRequirements{
+				Requests: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse(mem)}}}, {}}},
+			Status: corev1.PodStatus{Phase: phase},
+		}
+	}
+	src := &fakeSource{raw: map[string]string{}, pods: []corev1.Pod{
+		withRequest("nexus", "nexus", "3Gi", corev1.PodRunning),
+		withRequest("ci", "job", "2Gi", corev1.PodSucceeded),
+		{ObjectMeta: metav1.ObjectMeta{Namespace: "zitadel", Name: "zitadel"}, Status: corev1.PodStatus{Phase: corev1.PodRunning}},
+	}}
+	c := NewCollector(src, store, time.Minute, slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)))
+	c.now = func() time.Time { return now }
+	c.Collect(context.Background())
+
+	assertValue(t, store, now, MetricMemoryRequest, ScopeNamespace, UnitBytes, "nexus", 3*1024*1024*1024)
+	assertValue(t, store, now, MetricMemoryRequest, ScopeNamespace, UnitBytes, "zitadel", 0)
+	assertValue(t, store, now, MetricMemoryRequest, ScopeApp, UnitBytes, "nexus/nexus", 3*1024*1024*1024)
+	if _, ok := latest(t, store, now, MetricMemoryRequest, ScopeNamespace, UnitBytes, "ci"); ok {
+		t.Fatal("a finished pod declares nothing")
+	}
+}
