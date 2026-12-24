@@ -111,7 +111,7 @@ func TestRegistrationReturnsTokenOnceAndCommand(t *testing.T) {
 	if token == "" || out["registrationId"] == "" || out["expiresAt"] == "" {
 		t.Fatalf("réponse incomplète : %v", out)
 	}
-	want := "devzonectl agent install --platform " + testPlatformURL + " --token " + token
+	want := "devzonectl agent install --platform " + testPlatformURL + " --token " + token + " --allow-bootstrap"
 	if out["command"] != want {
 		t.Fatalf("commande %q, attendu %q", out["command"], want)
 	}
@@ -370,5 +370,44 @@ func TestSetupWithoutLocalClusterStillUsesRegistry(t *testing.T) {
 	env := newClusterEnv(t)
 	if clusterConnected(t, env, "portail") {
 		t.Error("clusterConnected true with an empty registry, want false")
+	}
+}
+
+func TestRegistrationCommandCarriesTheConfigRepo(t *testing.T) {
+	env := newClusterEnv(t)
+	body := `{"name":"mac","environment":"dev","configRepo":{"url":"git@github.com:team/config.git","branch":"main","path":"envs/dev"}}`
+	rec := env.do(http.MethodPost, "/api/clusters/registrations", body, "superadmin", "")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status %d, body %s", rec.Code, rec.Body.String())
+	}
+	out := decodeBody(t, rec)
+	token, _ := out["token"].(string)
+	want := "devzonectl agent install --platform " + testPlatformURL + " --token " + token +
+		" --allow-bootstrap --config-repo git@github.com:team/config.git --config-branch main --config-path envs/dev"
+	if out["command"] != want {
+		t.Fatalf("command %q, want %q", out["command"], want)
+	}
+}
+
+func TestRegistrationRefusesAnInvalidConfigRepo(t *testing.T) {
+	env := newClusterEnv(t)
+	for _, repo := range []string{
+		`{"url":"http://github.com/team/config.git"}`,
+		`{"url":"https://github.com/team/config.git;rm -rf /"}`,
+		`{"url":"https://github.com"}`,
+		`{"url":"https://github.com/a/b","branch":"a..b"}`,
+		`{"url":"https://github.com/a/b","path":"../x"}`,
+		`{"url":"https://github.com/a/b","path":"/etc"}`,
+		`{"url":""}`,
+	} {
+		body := `{"name":"mac","environment":"dev","configRepo":` + repo + `}`
+		rec := env.do(http.MethodPost, "/api/clusters/registrations", body, "superadmin", "")
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("repo %s: status %d, want 400", repo, rec.Code)
+		}
+	}
+	cm, _ := env.kube.CoreV1().ConfigMaps("devzone").Get(context.Background(), clusters.DefaultConfigMapName, metav1.GetOptions{})
+	if cm != nil && strings.Contains(cm.Data["registrations"], "mac") {
+		t.Errorf("a registration was created for an invalid repository: %q", cm.Data["registrations"])
 	}
 }
