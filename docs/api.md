@@ -764,7 +764,8 @@ Catalogue du socle et dernière demande. Ouvert au rôle `portail` ou `superadmi
     {"name": "harbor", "memoryBytes": 2147483648, "requires": [], "needsDomain": false},
     {"name": "zitadel", "memoryBytes": 1610612736, "requires": ["traefik", "cloudnative-pg"], "needsDomain": true},
     {"name": "nexus", "memoryBytes": 3221225472, "requires": ["traefik"], "needsDomain": true},
-    {"name": "monitoring", "memoryBytes": 2147483648, "requires": ["traefik"], "needsDomain": true}
+    {"name": "monitoring", "memoryBytes": 2147483648, "requires": ["traefik"], "needsDomain": true},
+    {"name": "devzone-org-operator", "memoryBytes": 268435456, "requires": ["zitadel"], "needsDomain": true}
   ],
   "argocdMemoryBytes": 1073741824,
   "request": {

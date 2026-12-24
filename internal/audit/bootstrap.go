@@ -55,6 +55,7 @@ var catalog = []Module{
 	{Name: "zitadel", MemoryBytes: 1536 * mi, Requires: []string{"traefik", "cloudnative-pg"}, NeedsDomain: true},
 	{Name: "nexus", MemoryBytes: 3072 * mi, Requires: []string{"traefik"}, NeedsDomain: true},
 	{Name: "monitoring", MemoryBytes: 2048 * mi, Requires: []string{"traefik"}, NeedsDomain: true},
+	{Name: "devzone-org-operator", MemoryBytes: 256 * mi, Requires: []string{"zitadel"}, NeedsDomain: true},
 }
 
 // Catalog renvoie une copie du catalogue des modules du socle ; requires vaut [] plutôt que null.
