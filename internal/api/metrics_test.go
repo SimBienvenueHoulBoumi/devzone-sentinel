@@ -75,19 +75,20 @@ func TestMetricsAccessMatrix(t *testing.T) {
 func TestMetricsInvalidParams(t *testing.T) {
 	h := newMetricsHandler(t)
 	queries := []string{
-		"",                                  // metric et scope requis
-		"scope=node",                        // metric manquant
-		"metric=disk&scope=node",            // métrique inconnue
-		"metric=cpu",                        // scope manquant
-		"metric=cpu&scope=pod",              // portée inconnue
-		"metric=cpu&scope=node&range=0s",    // fenêtre nulle
-		"metric=cpu&scope=node&range=-1h",   // fenêtre négative
-		"metric=cpu&scope=node&range=25h",   // au-delà du plafond de 24 h
-		"metric=cpu&scope=node&range=abc",   // durée illisible
-		"metric=cpu&scope=node&step=10s",    // pas sous le minimum de 30 s
-		"metric=cpu&scope=node&step=abc",    // pas illisible
-		"metric=memory&scope=app&step=-30s", // pas négatif
-		"metric=memory_request&scope=node",  // mémoire déclarée sans série par nœud
+		"",                                     // metric et scope requis
+		"scope=node",                           // metric manquant
+		"metric=disk&scope=node",               // métrique inconnue
+		"metric=cpu",                           // scope manquant
+		"metric=cpu&scope=pod",                 // portée inconnue
+		"metric=cpu&scope=node&range=0s",       // fenêtre nulle
+		"metric=cpu&scope=node&range=-1h",      // fenêtre négative
+		"metric=cpu&scope=node&range=25h",      // au-delà du plafond de 24 h
+		"metric=cpu&scope=node&range=abc",      // durée illisible
+		"metric=cpu&scope=node&step=10s",       // pas sous le minimum de 30 s
+		"metric=cpu&scope=node&step=abc",       // pas illisible
+		"metric=memory&scope=app&step=-30s",    // pas négatif
+		"metric=memory_request&scope=node",     // mémoire déclarée sans série par nœud
+		"metric=memory_recommended&scope=node", // recommandation sans série par nœud
 	}
 	for _, q := range queries {
 		t.Run(q, func(t *testing.T) {

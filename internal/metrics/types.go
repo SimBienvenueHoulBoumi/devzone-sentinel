@@ -8,6 +8,8 @@ const (
 	MetricCPU           = "cpu"
 	MetricMemory        = "memory"
 	MetricMemoryRequest = "memory_request"
+	// MetricMemoryRecommended : mémoire cible recommandée par le VPA (recommandation seulement, rien n'est modifié).
+	MetricMemoryRecommended = "memory_recommended"
 )
 
 // Portées d'une série : un nœud, un namespace ou une application.
@@ -78,7 +80,7 @@ func UnitFor(metric, scope string) string {
 	if scope == ScopeNode {
 		return UnitPercent
 	}
-	if metric == MetricMemory || metric == MetricMemoryRequest {
+	if metric == MetricMemory || metric == MetricMemoryRequest || metric == MetricMemoryRecommended {
 		return UnitBytes
 	}
 	return UnitMillicores

@@ -225,3 +225,41 @@ func TestCollectDeclaredMemory(t *testing.T) {
 		t.Fatal("a finished pod declares nothing")
 	}
 }
+
+// Pourquoi : la recommandation du VPA est additionnée par namespace et par charge ; une charge sans recommandation
+// encore calculée est ignorée.
+func TestCollectVPARecommendations(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	store := NewStore(time.Hour, time.Minute)
+	src := &fakeSource{raw: map[string]string{vpaPath: `{"items":[
+	 {"metadata":{"namespace":"zitadel"},"spec":{"targetRef":{"name":"zitadel"}},
+	  "status":{"recommendation":{"containerRecommendations":[{"target":{"cpu":"25m","memory":"128Mi"}},{"target":{"memory":"64Mi"}}]}}},
+	 {"metadata":{"namespace":"zitadel"},"spec":{"targetRef":{"name":"zitadel-db"}},
+	  "status":{"recommendation":{"containerRecommendations":[{"target":{"memory":"700Mi"}}]}}},
+	 {"metadata":{"namespace":"nexus"},"spec":{"targetRef":{"name":"nexus"}},"status":{}}]}`}}
+	c := NewCollector(src, store, time.Minute, slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil)))
+	c.now = func() time.Time { return now }
+	c.Collect(context.Background())
+
+	assertValue(t, store, now, MetricMemoryRecommended, ScopeNamespace, UnitBytes, "zitadel", 892*1024*1024)
+	assertValue(t, store, now, MetricMemoryRecommended, ScopeApp, UnitBytes, "zitadel/zitadel", 192*1024*1024)
+	if _, ok := latest(t, store, now, MetricMemoryRecommended, ScopeNamespace, UnitBytes, "nexus"); ok {
+		t.Fatal("a VPA without recommendation adds nothing")
+	}
+}
+
+// Pourquoi : le VPA est facultatif ; son absence ne produit ni série ni avertissement à chaque cycle.
+func TestCollectWithoutVPAIsSilent(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	store := NewStore(time.Hour, time.Minute)
+	var logs bytes.Buffer
+	c := NewCollector(&fakeSource{raw: map[string]string{}}, store, time.Minute, slog.New(slog.NewTextHandler(&logs, nil)))
+	c.now = func() time.Time { return now }
+	c.Collect(context.Background())
+	if strings.Contains(logs.String(), "VPA") {
+		t.Fatalf("no VPA warning expected: %s", logs.String())
+	}
+	if got := store.Query(Query{Metric: MetricMemoryRecommended, Scope: ScopeNamespace, Unit: UnitBytes, From: now.Add(-time.Hour), To: now.Add(time.Hour)}); len(got) != 0 {
+		t.Fatalf("no series expected: %d", len(got))
+	}
+}
