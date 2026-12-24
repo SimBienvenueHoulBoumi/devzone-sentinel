@@ -411,3 +411,71 @@ func TestRegistrationRefusesAnInvalidConfigRepo(t *testing.T) {
 		t.Errorf("a registration was created for an invalid repository: %q", cm.Data["registrations"])
 	}
 }
+
+func TestSetupBaseReadyOnceTheBaseIsInstalled(t *testing.T) {
+	env := newClusterEnv(t)
+	agentToken := env.exchange(t, env.createRegistration(t, "lab-1"))
+	cl, err := env.reg.Authenticate(context.Background(), agentToken)
+	if err != nil {
+		t.Fatalf("authenticate: %v", err)
+	}
+	ready := func() bool {
+		rec := env.do(http.MethodGet, "/api/setup", "", "superadmin", "")
+		v, _ := decodeBody(t, rec)["baseReady"].(bool)
+		return v
+	}
+	steps := []struct {
+		base *clusters.Base
+		want bool
+	}{
+		{nil, false},
+		{&clusters.Base{Allowed: true}, false},
+		{&clusters.Base{Allowed: true, Phase: "installing", Modules: []clusters.ModuleStatus{{Name: "nexus"}}}, false},
+		{&clusters.Base{Allowed: true, Phase: "done", Modules: []clusters.ModuleStatus{{Name: "nexus"}}}, true},
+		{&clusters.Base{Allowed: true, Modules: []clusters.ModuleStatus{{Name: "nexus"}}}, true},
+	}
+	for i, s := range steps {
+		if err := env.reg.Heartbeat(cl, clusters.AgentInfo{Base: s.base}); err != nil {
+			t.Fatalf("heartbeat %d: %v", i, err)
+		}
+		if got := ready(); got != s.want {
+			t.Errorf("step %d: baseReady %v, want %v", i, got, s.want)
+		}
+	}
+}
+
+func TestRegistrationCommandCarriesTheRepositoryAccess(t *testing.T) {
+	env := newClusterEnv(t)
+	cases := map[string]string{
+		`{"url":"https://github.com/team/config.git","path":"apps","appNamespaces":["devzone-argocd"],"access":"token","credentialFile":"~/.devzone/config-repo-token"}`: " --config-repo https://github.com/team/config.git --config-path apps --config-app-namespaces devzone-argocd --config-repo-token-file ~/.devzone/config-repo-token",
+		`{"url":"git@github.com:team/config.git","access":"ssh","credentialFile":"~/.ssh/id_ed25519"}`:                                                                   " --config-repo git@github.com:team/config.git --config-repo-ssh-key ~/.ssh/id_ed25519",
+	}
+	for repo, suffix := range cases {
+		rec := env.do(http.MethodPost, "/api/clusters/registrations", `{"name":"mac","environment":"dev","configRepo":`+repo+`}`, "superadmin", "")
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("%s: status %d", repo, rec.Code)
+		}
+		if cmd, _ := decodeBody(t, rec)["command"].(string); !strings.HasSuffix(cmd, " --allow-bootstrap"+suffix) {
+			t.Errorf("command %q, want suffix %q", cmd, suffix)
+		}
+	}
+}
+
+func TestRegistrationRefusesAnInvalidRepositoryAccess(t *testing.T) {
+	env := newClusterEnv(t)
+	for _, repo := range []string{
+		`{"url":"https://h/r.git","appNamespaces":["argocd"]}`,
+		`{"url":"https://h/r.git","appNamespaces":["Bad_Name"]}`,
+		`{"url":"https://h/r.git","appNamespaces":["a","a"]}`,
+		`{"url":"https://h/r.git","access":"token"}`,
+		`{"url":"https://h/r.git","access":"password","credentialFile":"f"}`,
+		`{"url":"https://h/r.git","credentialFile":"f"}`,
+		`{"url":"https://h/r.git","access":"ssh","credentialFile":"~/k;rm -rf"}`,
+		`{"url":"https://h/r.git","access":"ssh","credentialFile":"../../k"}`,
+	} {
+		rec := env.do(http.MethodPost, "/api/clusters/registrations", `{"name":"mac","environment":"dev","configRepo":`+repo+`}`, "superadmin", "")
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400", repo, rec.Code)
+		}
+	}
+}
