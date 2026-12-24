@@ -348,6 +348,22 @@ func (r *Registry) List(ctx context.Context) ([]View, error) {
 	return out, nil
 }
 
+// BaseReady indique si un cluster connecté a son socle installé : phase done, ou modules rapportés sans phase
+// (l'agent a redémarré après l'installation).
+func (r *Registry) BaseReady(ctx context.Context) (bool, error) {
+	views, err := r.List(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, v := range views {
+		if v.Status == StatusConnected && v.Base != nil &&
+			(v.Base.Phase == "done" || (v.Base.Phase == "" && len(v.Base.Modules) > 0)) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // Connected indique si au moins un cluster enregistré est connecté. Sert à /api/setup.
 func (r *Registry) Connected(ctx context.Context) (bool, error) {
 	views, err := r.List(ctx)

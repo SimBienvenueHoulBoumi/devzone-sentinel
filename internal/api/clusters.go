@@ -95,7 +95,7 @@ func (h *Handler) handleSetup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
 		return
 	}
-	connected := h.localCluster
+	connected, ready := h.localCluster, h.localCluster
 	if !connected && h.registry != nil {
 		ok, err := h.registry.Connected(r.Context())
 		if err != nil {
@@ -103,8 +103,15 @@ func (h *Handler) handleSetup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		connected = ok
+		if ok {
+			if ready, err = h.registry.BaseReady(r.Context()); err != nil {
+				h.writeClusterError(w, err)
+				return
+			}
+		}
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"clusterConnected": connected})
+	// baseReady : la console ne s'ouvre qu'une fois le socle d'un cluster connecté installé (onboarding complet).
+	writeJSON(w, http.StatusOK, map[string]bool{"clusterConnected": connected, "baseReady": ready})
 }
 
 // writeClusterError traduit les erreurs du registre en codes HTTP. Le détail reste dans les journaux.
