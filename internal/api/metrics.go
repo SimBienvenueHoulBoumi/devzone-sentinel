@@ -80,11 +80,15 @@ func parseMetricsParams(q url.Values) (metricsParams, error) {
 	var p metricsParams
 
 	p.metric = q.Get("metric")
-	if p.metric != metrics.MetricCPU && p.metric != metrics.MetricMemory {
+	if p.metric != metrics.MetricCPU && p.metric != metrics.MetricMemory && p.metric != metrics.MetricMemoryRequest {
 		return p, errBadParam
 	}
 	p.scope = q.Get("scope")
 	if p.scope != metrics.ScopeNode && p.scope != metrics.ScopeNamespace && p.scope != metrics.ScopeApp {
+		return p, errBadParam
+	}
+	// La mémoire déclarée appartient aux pods : elle n'a pas de série par nœud.
+	if p.metric == metrics.MetricMemoryRequest && p.scope == metrics.ScopeNode {
 		return p, errBadParam
 	}
 	p.unit = metrics.UnitFor(p.metric, p.scope)
