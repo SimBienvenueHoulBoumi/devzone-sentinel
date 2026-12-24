@@ -431,8 +431,11 @@ func TestSetupBaseReadyOnceTheBaseIsInstalled(t *testing.T) {
 		{nil, false},
 		{&clusters.Base{Allowed: true}, false},
 		{&clusters.Base{Allowed: true, Phase: "installing", Modules: []clusters.ModuleStatus{{Name: "nexus"}}}, false},
-		{&clusters.Base{Allowed: true, Phase: "done", Modules: []clusters.ModuleStatus{{Name: "nexus"}}}, true},
-		{&clusters.Base{Allowed: true, Modules: []clusters.ModuleStatus{{Name: "nexus"}}}, true},
+		{&clusters.Base{Allowed: true, Phase: "done", Modules: []clusters.ModuleStatus{{Name: "nexus", Sync: "Synced", Health: "Progressing"}}}, false},
+		{&clusters.Base{Allowed: true, Phase: "done", Modules: []clusters.ModuleStatus{
+			{Name: "nexus", Sync: "Synced", Health: "Healthy"}, {Name: "traefik", Sync: "External", Health: "Healthy"}}}, true},
+		{&clusters.Base{Allowed: true, Modules: []clusters.ModuleStatus{{Name: "nexus", Sync: "Synced", Health: "Healthy"}}}, true},
+		{&clusters.Base{Allowed: true, Phase: "failed", Modules: []clusters.ModuleStatus{{Name: "nexus", Sync: "Synced", Health: "Healthy"}}}, false},
 	}
 	for i, s := range steps {
 		if err := env.reg.Heartbeat(cl, clusters.AgentInfo{Base: s.base}); err != nil {
