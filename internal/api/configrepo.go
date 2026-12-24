@@ -19,6 +19,8 @@ type configRepoBody struct {
 	// Access : accès au dépôt privé, jeton (fichier) ou clé SSH ; vide pour un dépôt public.
 	Access         string `json:"access,omitempty"`
 	CredentialFile string `json:"credentialFile,omitempty"`
+	// CredsPrefix : préfixe d'URL (propriétaire, groupe) auquel ces identifiants servent aussi (devzone-agent #85).
+	CredsPrefix string `json:"credsPrefix,omitempty"`
 }
 
 // Accès à un dépôt privé.
@@ -61,7 +63,26 @@ func validConfigRepo(r configRepoBody) bool {
 			return false
 		}
 	}
-	return validAppNamespaces(r.AppNamespaces) && validAccess(r.Access, r.CredentialFile)
+	return validAppNamespaces(r.AppNamespaces) && validAccess(r.Access, r.CredentialFile) &&
+		validCredsPrefix(r.CredsPrefix, r.URL, r.Access)
+}
+
+// validCredsPrefix : même règle que devzonectl ; vide, ou un accès privé, un préfixe terminé par « / » que l'URL
+// du dépôt prolonge, avec au moins un segment (propriétaire) : jamais un hôte entier.
+func validCredsPrefix(prefix, repoURL, access string) bool {
+	if prefix == "" {
+		return true
+	}
+	if access == "" || !repoURLCharsRe.MatchString(prefix) || !strings.HasSuffix(prefix, "/") ||
+		!strings.HasPrefix(repoURL, prefix) || len(prefix) >= len(repoURL) {
+		return false
+	}
+	if repoScpLikeRe.MatchString(repoURL) {
+		_, owner, ok := strings.Cut(prefix, ":")
+		return ok && strings.Trim(owner, "/") != ""
+	}
+	u, err := url.Parse(prefix)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "ssh") && u.Host != "" && strings.Trim(u.Path, "/") != ""
 }
 
 func validAppNamespaces(namespaces []string) bool {
@@ -111,6 +132,9 @@ func installCommand(platformURL, token string, repo *configRepoBody) string {
 			b.WriteString(" --config-repo-token-file " + repo.CredentialFile)
 		case repoAccessSSH:
 			b.WriteString(" --config-repo-ssh-key " + repo.CredentialFile)
+		}
+		if repo.CredsPrefix != "" {
+			b.WriteString(" --config-repo-creds-prefix " + repo.CredsPrefix)
 		}
 	}
 	return b.String()
