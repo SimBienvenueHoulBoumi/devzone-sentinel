@@ -348,16 +348,15 @@ func (r *Registry) List(ctx context.Context) ([]View, error) {
 	return out, nil
 }
 
-// BaseReady indique si un cluster connecté a son socle installé : phase done, ou modules rapportés sans phase
-// (l'agent a redémarré après l'installation).
+// BaseReady indique si un cluster connecté a son socle installé et utilisable : phase done (ou modules rapportés
+// sans phase, après un redémarrage de l'agent) et chaque module sain.
 func (r *Registry) BaseReady(ctx context.Context) (bool, error) {
 	views, err := r.List(ctx)
 	if err != nil {
 		return false, err
 	}
 	for _, v := range views {
-		if v.Status == StatusConnected && v.Base != nil &&
-			(v.Base.Phase == "done" || (v.Base.Phase == "" && len(v.Base.Modules) > 0)) {
+		if v.Status == StatusConnected && baseOperational(v.Base) {
 			return true, nil
 		}
 	}
@@ -401,4 +400,18 @@ func (r *Registry) publish(source string, sev events.Severity, subject, msg stri
 		Subject:  subject,
 		Message:  msg,
 	})
+}
+
+// baseOperational : au moins un module, tous sains et synchronisés par Argo CD (ou installés hors devzone).
+// Pourquoi tous : la console ne s'ouvre pas sur un service encore en démarrage.
+func baseOperational(b *Base) bool {
+	if b == nil || len(b.Modules) == 0 || (b.Phase != "done" && b.Phase != "") {
+		return false
+	}
+	for _, m := range b.Modules {
+		if m.Health != "Healthy" || (m.Sync != "Synced" && m.Sync != "External") {
+			return false
+		}
+	}
+	return true
 }
