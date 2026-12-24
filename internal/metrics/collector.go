@@ -101,6 +101,70 @@ func (c *Collector) Collect(ctx context.Context) {
 	now := c.now()
 	c.collectNodes(ctx, now)
 	c.collectPods(ctx, now)
+	c.collectRecommendations(ctx, now)
+}
+
+// vpaPath liste les VerticalPodAutoscalers de tous les namespaces.
+const vpaPath = "/apis/autoscaling.k8s.io/v1/verticalpodautoscalers"
+
+// vpaListJSON est la partie utile de la liste des VPA : cible et mémoire recommandée par conteneur.
+type vpaListJSON struct {
+	Items []struct {
+		Metadata struct {
+			Namespace string `json:"namespace"`
+		} `json:"metadata"`
+		Spec struct {
+			TargetRef struct {
+				Name string `json:"name"`
+			} `json:"targetRef"`
+		} `json:"spec"`
+		Status struct {
+			Recommendation *struct {
+				ContainerRecommendations []struct {
+					Target map[string]string `json:"target"`
+				} `json:"containerRecommendations"`
+			} `json:"recommendation"`
+		} `json:"status"`
+	} `json:"items"`
+}
+
+// collectRecommendations enregistre la mémoire recommandée par le VPA, par namespace et par charge.
+// Pourquoi silencieux si le VPA est absent ou non autorisé : c'est un module facultatif, pas une panne.
+func (c *Collector) collectRecommendations(ctx context.Context, now time.Time) {
+	raw, err := c.src.GetRaw(ctx, vpaPath)
+	if err != nil {
+		if !apierrors.IsNotFound(err) && !apierrors.IsForbidden(err) {
+			c.logger.Warn("recommandations du VPA illisibles", "err", err)
+		}
+		return
+	}
+	var list vpaListJSON
+	if err := json.Unmarshal(raw, &list); err != nil {
+		c.logger.Warn("recommandations du VPA illisibles", "err", err)
+		return
+	}
+	ns, apps := map[string]float64{}, map[string]float64{}
+	for _, v := range list.Items {
+		if v.Status.Recommendation == nil {
+			continue
+		}
+		var total float64
+		for _, cr := range v.Status.Recommendation.ContainerRecommendations {
+			q, err := resource.ParseQuantity(cr.Target["memory"])
+			if err != nil {
+				continue
+			}
+			total += float64(q.Value())
+		}
+		ns[v.Metadata.Namespace] += total
+		apps[v.Metadata.Namespace+"/"+v.Spec.TargetRef.Name] += total
+	}
+	for name, v := range ns {
+		c.store.Append(SeriesKey{Metric: MetricMemoryRecommended, Scope: ScopeNamespace, Name: name, Unit: UnitBytes}, now, v)
+	}
+	for name, v := range apps {
+		c.store.Append(SeriesKey{Metric: MetricMemoryRecommended, Scope: ScopeApp, Name: name, Unit: UnitBytes}, now, v)
+	}
 }
 
 // collectNodes enregistre l'usage des nœuds, en pourcentage et en valeur brute, rapporté à l'allouable.
