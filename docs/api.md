@@ -453,7 +453,7 @@ Indique si l'installation a au moins un cluster connecté, et si son socle est i
 {"clusterConnected": true, "baseReady": false}
 ```
 
-`baseReady` est vrai quand un cluster connecté rapporte son socle installé (phase `done`, ou modules rapportés sans phase après un redémarrage de l'agent), et toujours vrai en lancement local. La console reste sur l'onboarding tant qu'il est faux : tout est configuré avant l'accès au tableau de bord.
+`baseReady` est vrai quand un cluster connecté rapporte son socle installé (phase `done`, ou modules rapportés sans phase après un redémarrage de l'agent) et chaque module sain (`Healthy`, synchronisé `Synced` ou `External`), et toujours vrai en lancement local. La console reste sur l'onboarding tant qu'il est faux : tout est configuré avant l'accès au tableau de bord.
 
 Vrai dès qu'au moins un cluster est « connecté » au sens de `GET /api/clusters`. Les états (connexions, derniers messages de vie) sont en mémoire : ils repartent de zéro au redémarrage de sentinel, les agents se reconnectent.
 
