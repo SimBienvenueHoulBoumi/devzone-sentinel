@@ -356,10 +356,15 @@ Crée un enregistrement de cluster et renvoie son **jeton d'enregistrement**. R�
 Requête :
 
 ```json
-{"name": "lab-1", "environment": "dev"}
+{
+  "name": "lab-1",
+  "environment": "dev",
+  "configRepo": { "url": "git@github.com:team/config.git", "branch": "main", "path": "envs/dev" }
+}
 ```
 
 - `name` : minuscules, chiffres, `-` ou `_`, 63 caractères au plus ; `environment` : `dev`, `recette` ou `prod`.
+- `configRepo` (facultatif) : dépôt de configuration que suit Argo CD sur le cluster. `url` en `https://`, `ssh://` ou `utilisateur@hôte:chemin`, sans espace ni métacaractère shell ; `branch` et `path` facultatifs (défauts de devzonectl : `main` et `.`), `path` relatif et sans `..`. Aucun identifiant : un dépôt privé reçoit le sien sur le poste de l'utilisateur (`--config-repo-token-file` ou `--config-repo-ssh-key`).
 
 Réponse 201 :
 
@@ -368,15 +373,15 @@ Réponse 201 :
   "registrationId": "f9a3768d0367175f9d5ff11c",
   "token": "q3V0...base64url...",
   "expiresAt": "2026-12-17T11:00:00Z",
-  "command": "devzonectl agent install --platform https://devzone.internal --token q3V0..."
+  "command": "devzonectl agent install --platform https://devzone.internal --token q3V0... --allow-bootstrap --config-repo git@github.com:team/config.git --config-branch main --config-path envs/dev"
 }
 ```
 
 - `token` fait 32 octets aléatoires encodés en base64url. Il n'est **montré qu'une seule fois** : sentinel ne stocke que son empreinte SHA-256, dans la ConfigMap du registre (`CLUSTERS_CONFIGMAP`, défaut `sentinel-clusters`).
 - Il est valable **1 heure** et n'est utilisable **qu'une seule fois**, par `POST /api/agents/register`.
-- `command` est la commande d'installation prête à copier. Elle utilise `PLATFORM_URL`.
+- `command` est la commande d'installation prête à copier. Elle utilise `PLATFORM_URL` et porte toujours `--allow-bootstrap` : Argo CD, qui installe ensuite chaque service, est posé dès la connexion du cluster.
 
-Erreurs : 400 `{"error":"bad_request"}` (nom ou environnement hors règle) ; 403 ; 405 ; 409 `{"error":"conflict"}` si la ConfigMap a changé pendant l'écriture ; 503 `{"error":"unavailable"}` si `PLATFORM_URL` n'est pas configuré ou si la ConfigMap du registre est absente.
+Erreurs : 400 `{"error":"bad_request"}` (nom, environnement ou dépôt hors règle) ; 403 ; 405 ; 409 `{"error":"conflict"}` si la ConfigMap a changé pendant l'écriture ; 503 `{"error":"unavailable"}` si `PLATFORM_URL` n'est pas configuré ou si la ConfigMap du registre est absente.
 
 ### `POST /api/agents/register`
 

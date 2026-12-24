@@ -3,7 +3,6 @@ package api
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -14,14 +13,15 @@ import (
 )
 
 const (
-	// registrationBodyLimit borne le corps de POST /api/clusters/registrations : nom et environnement tiennent largement.
+	// registrationBodyLimit borne le corps de POST /api/clusters/registrations : nom, environnement et dépôt tiennent largement.
 	registrationBodyLimit = 4 << 10
 )
 
 // registrationBody est le corps de POST /api/clusters/registrations.
 type registrationBody struct {
-	Name        string `json:"name"`
-	Environment string `json:"environment"`
+	Name        string          `json:"name"`
+	Environment string          `json:"environment"`
+	ConfigRepo  *configRepoBody `json:"configRepo,omitempty"`
 }
 
 // WithClusters branche le registre des clusters et l'URL de la plateforme, incluse dans la commande d'installation.
@@ -65,6 +65,11 @@ func (h *Handler) handleClusterRegistrations(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, "bad_request")
 		return
 	}
+	// Dépôt refusé avant tout enregistrement : la commande générée doit être acceptée telle quelle par devzonectl.
+	if in.ConfigRepo != nil && !validConfigRepo(*in.ConfigRepo) {
+		writeError(w, http.StatusBadRequest, "bad_request")
+		return
+	}
 	created, err := h.registry.CreateRegistration(r.Context(), deployAuthor(r), in.Name, in.Environment)
 	if err != nil {
 		h.writeClusterError(w, err)
@@ -75,7 +80,7 @@ func (h *Handler) handleClusterRegistrations(w http.ResponseWriter, r *http.Requ
 		"registrationId": created.RegistrationID,
 		"token":          created.Token,
 		"expiresAt":      created.ExpiresAt.UTC().Format(time.RFC3339),
-		"command":        fmt.Sprintf("devzonectl agent install --platform %s --token %s", h.platformURL, created.Token),
+		"command":        installCommand(h.platformURL, created.Token, in.ConfigRepo),
 	})
 }
 
