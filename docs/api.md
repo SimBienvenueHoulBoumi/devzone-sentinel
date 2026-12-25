@@ -752,7 +752,7 @@ Demande à l'agent connecté d'installer le socle : Argo CD, puis une Applicatio
 Réponse **202** : `{"instructionId": "…", "expiresAt": "…"}`, comme pour l'audit.
 
 - Les modules sont choisis dans le catalogue fermé (voir `GET`) ; l'agent porte les charts et leurs versions, la plateforme n'envoie que des noms. Les dépendances d'un module (`requires`) doivent être choisies avec lui ; l'agent installe dans l'ordre du catalogue.
-- `domain` (facultatif, exigé par un module `needsDomain`) : nom DNS en minuscules, deux étiquettes au moins ; les modules publient `<module>.<domain>`. `issuer` (facultatif) : seule valeur `selfsigned` (ClusterIssuer autosigné, exige cert-manager). Les deux passent dans les paramètres signés (`modules=…;domain=…;issuer=…`) ; aucun secret n'est envoyé : l'agent les génère dans le cluster.
+- `domain` (facultatif, exigé par un module `needsDomain`) : nom DNS en minuscules, deux étiquettes au moins ; les modules publient `<module>.<domain>`. `issuer` (facultatif, exigé par un module `needsIssuer` comme `sso`) : seule valeur `selfsigned` (ClusterIssuer autosigné, exige cert-manager). Les deux passent dans les paramètres signés (`modules=…;domain=…;issuer=…`) ; aucun secret n'est envoyé : l'agent les génère dans le cluster.
 - La mémoire demandée (Argo CD et modules) doit tenir dans `profile.allocatable.memoryBytes`.
 - Un événement `cluster` (source `console`) est publié à l'envoi, puis un événement de source `agent` à la réponse : démarrage (`info`) ou refus (`warning`).
 - Erreurs : 400 `{"error":"bad_request"}` (corps illisible ou champ inconnu) ; 400 `{"error":"invalid_modules"}` (liste vide, module hors catalogue ou dépendance absente) ; 400 `{"error":"invalid_domain"}` (domaine manquant ou invalide, émetteur inconnu) ; 403 ; 404 ; 405 ; 409 `{"error":"profile_unknown"}` (profil pas encore reçu), `{"error":"bootstrap_not_allowed"}` (pas d'opt-in sur le cluster), `{"error":"insufficient_memory"}` ; 413 au-delà de 4 Kio ; 503 sans clé, sans agent connecté ou registre indisponible.
@@ -764,16 +764,17 @@ Catalogue du socle et dernière demande. Ouvert au rôle `portail` ou `superadmi
 ```json
 {
   "catalog": [
-    {"name": "traefik", "memoryBytes": 268435456, "requires": [], "needsDomain": false},
-    {"name": "cert-manager", "memoryBytes": 536870912, "requires": [], "needsDomain": false},
-    {"name": "cloudnative-pg", "memoryBytes": 268435456, "requires": [], "needsDomain": false},
-    {"name": "kyverno", "memoryBytes": 1073741824, "requires": [], "needsDomain": false},
-    {"name": "harbor", "memoryBytes": 2147483648, "requires": [], "needsDomain": false},
-    {"name": "zitadel", "memoryBytes": 1610612736, "requires": ["traefik", "cloudnative-pg"], "needsDomain": true},
-    {"name": "nexus", "memoryBytes": 3221225472, "requires": ["traefik"], "needsDomain": true},
-    {"name": "monitoring", "memoryBytes": 2147483648, "requires": ["traefik"], "needsDomain": true},
-    {"name": "gitlab", "memoryBytes": 5368709120, "requires": ["traefik", "cloudnative-pg"], "needsDomain": true},
-    {"name": "devzone-org-operator", "memoryBytes": 268435456, "requires": ["zitadel"], "needsDomain": true}
+    {"name": "traefik", "memoryBytes": 268435456, "requires": [], "needsDomain": false, "needsIssuer": false},
+    {"name": "cert-manager", "memoryBytes": 536870912, "requires": [], "needsDomain": false, "needsIssuer": false},
+    {"name": "cloudnative-pg", "memoryBytes": 268435456, "requires": [], "needsDomain": false, "needsIssuer": false},
+    {"name": "kyverno", "memoryBytes": 1073741824, "requires": [], "needsDomain": false, "needsIssuer": false},
+    {"name": "harbor", "memoryBytes": 2147483648, "requires": [], "needsDomain": false, "needsIssuer": false},
+    {"name": "zitadel", "memoryBytes": 1610612736, "requires": ["traefik", "cloudnative-pg"], "needsDomain": true, "needsIssuer": false},
+    {"name": "sso", "memoryBytes": 134217728, "requires": ["traefik", "cert-manager", "zitadel"], "needsDomain": true, "needsIssuer": true},
+    {"name": "nexus", "memoryBytes": 3221225472, "requires": ["traefik"], "needsDomain": true, "needsIssuer": false},
+    {"name": "monitoring", "memoryBytes": 2147483648, "requires": ["traefik"], "needsDomain": true, "needsIssuer": false},
+    {"name": "gitlab", "memoryBytes": 5368709120, "requires": ["traefik", "cloudnative-pg"], "needsDomain": true, "needsIssuer": false},
+    {"name": "devzone-org-operator", "memoryBytes": 268435456, "requires": ["zitadel"], "needsDomain": true, "needsIssuer": false}
   ],
   "argocdMemoryBytes": 1073741824,
   "request": {

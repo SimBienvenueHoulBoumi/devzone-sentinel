@@ -134,7 +134,7 @@ func TestClusterBootstrapEndToEnd(t *testing.T) {
 	if req, _ := state["request"].(map[string]any); req == nil || req["answered"] != false || req["actor"] != "alice" || req["domain"] != "example.org" {
 		t.Errorf("request before answer = %v", state["request"])
 	}
-	if catalog, _ := state["catalog"].([]any); len(catalog) != 10 {
+	if catalog, _ := state["catalog"].([]any); len(catalog) != 11 {
 		t.Errorf("catalog = %v", state["catalog"])
 	}
 
