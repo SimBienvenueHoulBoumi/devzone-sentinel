@@ -43,6 +43,9 @@ func TestBootstrapParams(t *testing.T) {
 		{"injection", []string{"traefik"}, false, "example.org;issuer=x", "", "", ErrInvalidDomain},
 		{"unknown issuer", []string{"traefik", "cert-manager"}, false, "", "letsencrypt", "", ErrInvalidDomain},
 		{"issuer without cert-manager", []string{"traefik"}, false, "", "selfsigned", "", ErrMissingDependency},
+		{"sso without issuer", []string{"traefik", "cert-manager", "cloudnative-pg", "zitadel", "sso"}, true, "devzone.example.org", "", "", ErrInvalidDomain},
+		{"sso with issuer", []string{"traefik", "cert-manager", "cloudnative-pg", "zitadel", "sso"}, true, "devzone.example.org", "selfsigned",
+			"modules=traefik,cert-manager,cloudnative-pg,zitadel,sso;domain=devzone.example.org;issuer=selfsigned", nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -61,6 +64,9 @@ func TestCatalogExposesDependencies(t *testing.T) {
 		}
 		if m.Name == "gitlab" && (!m.NeedsDomain || len(m.Requires) != 2 || m.Requires[1] != "cloudnative-pg") {
 			t.Errorf("gitlab module = %+v", m)
+		}
+		if m.Name == "sso" && (!m.NeedsDomain || !m.NeedsIssuer || strings.Join(m.Requires, ",") != "traefik,cert-manager,zitadel") {
+			t.Errorf("sso module = %+v", m)
 		}
 		if m.Name == "devzone-org-operator" && (!m.NeedsDomain || len(m.Requires) != 1 || m.Requires[0] != "zitadel") {
 			t.Errorf("operator module = %+v", m)
