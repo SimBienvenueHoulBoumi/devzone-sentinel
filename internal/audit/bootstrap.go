@@ -43,6 +43,8 @@ type Module struct {
 	Requires []string `json:"requires"`
 	// NeedsDomain : le module publie une adresse sous le domaine de la demande.
 	NeedsDomain bool `json:"needsDomain"`
+	// NeedsIssuer : le module exige l'émetteur autosigné (il vérifie Zitadel avec la CA de son certificat).
+	NeedsIssuer bool `json:"needsIssuer"`
 }
 
 // catalog est l'ordre d'installation proposé à la console.
@@ -53,6 +55,7 @@ var catalog = []Module{
 	{Name: "kyverno", MemoryBytes: 1024 * mi},
 	{Name: "harbor", MemoryBytes: 2048 * mi},
 	{Name: "zitadel", MemoryBytes: 1536 * mi, Requires: []string{"traefik", "cloudnative-pg"}, NeedsDomain: true},
+	{Name: "sso", MemoryBytes: 128 * mi, Requires: []string{"traefik", "cert-manager", "zitadel"}, NeedsDomain: true, NeedsIssuer: true},
 	{Name: "nexus", MemoryBytes: 3072 * mi, Requires: []string{"traefik"}, NeedsDomain: true},
 	{Name: "monitoring", MemoryBytes: 2048 * mi, Requires: []string{"traefik"}, NeedsDomain: true},
 	{Name: "gitlab", MemoryBytes: 5 * 1024 * mi, Requires: []string{"traefik", "cloudnative-pg"}, NeedsDomain: true},
@@ -127,7 +130,8 @@ func resolveModules(names []string) ([]string, int64, bool, error) {
 }
 
 // bootstrapParams construit les paramètres signés : modules, puis domaine et émetteur s'ils sont choisis.
-// Refus : domaine manquant (module qui en a besoin) ou invalide, émetteur inconnu ou sans cert-manager.
+// Refus : domaine manquant (module qui en a besoin) ou invalide, émetteur inconnu, sans cert-manager, ou absent
+// pour un module qui l'exige (sso).
 func bootstrapParams(modules []string, needsDomain bool, domain, issuer string) (string, error) {
 	params := "modules=" + strings.Join(modules, ",")
 	if domain != "" {
@@ -137,6 +141,15 @@ func bootstrapParams(modules []string, needsDomain bool, domain, issuer string) 
 		params += ";domain=" + domain
 	} else if needsDomain {
 		return "", ErrInvalidDomain
+	}
+	if issuer == "" {
+		for _, name := range modules {
+			for _, m := range catalog {
+				if m.Name == name && m.NeedsIssuer {
+					return "", ErrInvalidDomain
+				}
+			}
+		}
 	}
 	if issuer != "" {
 		if issuer != IssuerSelfSigned {
