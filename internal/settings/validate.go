@@ -58,27 +58,27 @@ func validateField(key, value string) string {
 	switch key {
 	case KeyGitOpsURL, KeyRegistryURL:
 		if !validHTTPSBase(value) {
-			return "URL https attendue, sans chemin ni paramètre (ex. https://gitlab.exemple.internal)"
+			return "https URL expected, without path or query (e.g. https://gitlab.example.internal)"
 		}
 	case KeyGitOpsProject:
 		if len(value) > maxPathLen || !gitlabProjectRe.MatchString(value) {
-			return "chemin de projet attendu au format « groupe/projet »"
+			return "project path expected as group/project"
 		}
 	case KeyGitOpsBranch:
 		if !validBranch(value) {
-			return "nom de branche Git invalide"
+			return "invalid Git branch name"
 		}
 	case KeyRegistryProj:
 		if !harborProjectRe.MatchString(value) {
-			return "projet Harbor attendu (minuscules, chiffres et séparateurs)"
+			return "Harbor project expected (lowercase letters, digits and separators)"
 		}
 	case KeyRepairMode:
 		if value != ModeDryRun && value != ModeActive {
-			return "mode attendu : dry-run ou active"
+			return "mode expected: dry-run or active"
 		}
 	case KeyActivityRetention:
 		if n, err := strconv.Atoi(value); err != nil || n < 0 || n > maxActivityRetentionDays {
-			return "nombre de jours attendu, de 0 (jamais) à 3650"
+			return "number of days expected, from 0 (never) to 3650"
 		}
 	}
 	return ""
@@ -108,7 +108,7 @@ func validBranch(name string) bool {
 // Pourquoi ne pas renvoyer la valeur : elle ne doit jamais apparaître dans une réponse ni un journal.
 func ValidateToken(value string) []FieldError {
 	if len(value) < tokenMinLen || len(value) > tokenMaxLen || strings.ContainsAny(value, " \t\r\n") {
-		return []FieldError{{Field: "value", Message: "jeton GitLab attendu : 20 à 255 caractères, sans espace"}}
+		return []FieldError{{Field: "value", Message: "GitLab token expected: 20 to 255 characters, no space"}}
 	}
 	return nil
 }

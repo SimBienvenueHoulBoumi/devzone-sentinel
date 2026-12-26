@@ -40,11 +40,11 @@ func NewClusterReader(name string, client kubernetes.Interface) *ClusterReader {
 func (c *ClusterReader) Info(ctx context.Context) (ClusterInfo, error) {
 	version, err := c.client.Discovery().ServerVersion()
 	if err != nil {
-		return ClusterInfo{}, fmt.Errorf("version du cluster: %w", err)
+		return ClusterInfo{}, fmt.Errorf("cluster version: %w", err)
 	}
 	nodes, err := c.client.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return ClusterInfo{}, fmt.Errorf("liste des nœuds: %w", err)
+		return ClusterInfo{}, fmt.Errorf("list nodes: %w", err)
 	}
 	info := ClusterInfo{
 		Name:      c.name,

@@ -72,44 +72,44 @@ func (s *Service) checkCluster(ctx context.Context) CheckResult {
 		return err
 	})
 	if err != nil {
-		s.log.Debug("contrôle du cluster en échec", "err", err)
+		s.log.Debug("cluster check failed", "err", err)
 		return failure(err)
 	}
-	return CheckResult{OK: true, Message: "API Kubernetes joignable"}
+	return CheckResult{OK: true, Message: "Kubernetes API reachable"}
 }
 
 // checkGitOps vérifie le dépôt : joignable avec le jeton, et branche présente.
 func (s *Service) checkGitOps(ctx context.Context, snap Snapshot) CheckResult {
 	g := snap.Settings.GitOps
 	if g.URL == "" || g.Project == "" || s.git == nil {
-		return CheckResult{Message: "dépôt GitOps non configuré"}
+		return CheckResult{Message: "GitOps repository not configured"}
 	}
 	if !snap.TokenPresent {
-		return CheckResult{Message: "jeton GitLab absent"}
+		return CheckResult{Message: "no GitLab token"}
 	}
 	err := s.git.ProbeBranch(ctx)
 	if err != nil {
-		s.log.Debug("contrôle du dépôt GitOps en échec", "err", err)
+		s.log.Debug("GitOps repository check failed", "err", err)
 		switch {
 		case errors.Is(err, deploy.ErrTokenMismatch):
 			// Aucune requête n'est partie : le jeton n'est pas autorisé vers cet hôte.
-			return CheckResult{Message: "Jeton à saisir à nouveau"}
+			return CheckResult{Message: "Token to enter again"}
 		case errors.Is(err, deploy.ErrNotFound):
-			return CheckResult{Message: fmt.Sprintf("branche « %s » introuvable dans le dépôt", g.Branch)}
+			return CheckResult{Message: fmt.Sprintf("branch %q not found in the repository", g.Branch)}
 		case errors.Is(err, deploy.ErrUnavailable):
-			return CheckResult{Message: "dépôt GitOps non configuré"}
+			return CheckResult{Message: "GitOps repository not configured"}
 		}
 		return failure(err)
 	}
 	// L'expiration est rafraîchie au passage, sans bloquer le résultat.
 	s.refreshExpiry(ctx)
-	return CheckResult{OK: true, Message: fmt.Sprintf("dépôt joignable, branche « %s » trouvée", g.Branch)}
+	return CheckResult{OK: true, Message: fmt.Sprintf("repository reachable, branch %q found", g.Branch)}
 }
 
 // checkRegistry vérifie que Harbor répond à sa sonde de disponibilité.
 func (s *Service) checkRegistry(ctx context.Context, baseURL string) CheckResult {
 	if baseURL == "" {
-		return CheckResult{Message: "registre non configuré"}
+		return CheckResult{Message: "registry not configured"}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(baseURL, "/")+harborPingPath, nil)
 	if err != nil {
@@ -119,13 +119,13 @@ func (s *Service) checkRegistry(ctx context.Context, baseURL string) CheckResult
 	client := &http.Client{Timeout: checkTimeout, CheckRedirect: deploy.NoRedirect}
 	resp, err := client.Do(req)
 	if err != nil {
-		s.log.Debug("contrôle du registre en échec", "err", err)
+		s.log.Debug("registry check failed", "err", err)
 		return failure(err)
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
 	if resp.StatusCode != http.StatusOK {
-		s.log.Debug("contrôle du registre : statut inattendu", "statut", resp.StatusCode)
+		s.log.Debug("registry check: unexpected status", "status", resp.StatusCode)
 		return CheckResult{Message: causeMessage(causeFromStatus(resp.StatusCode))}
 	}
 	return CheckResult{OK: true, Message: "registre joignable"}
@@ -134,14 +134,14 @@ func (s *Service) checkRegistry(ctx context.Context, baseURL string) CheckResult
 // checkArgo vérifie que l'ApplicationSet de déploiement existe dans le namespace du pod.
 func (s *Service) checkArgo(ctx context.Context) CheckResult {
 	if s.dyn == nil {
-		return CheckResult{Message: "Argo CD non configuré"}
+		return CheckResult{Message: "Argo CD not configured"}
 	}
 	err := callWithContext(ctx, func() error {
 		_, err := s.dyn.Resource(appSetGVR).Namespace(s.opt.Namespace).Get(ctx, appSetName, metav1.GetOptions{})
 		return err
 	})
 	if err != nil {
-		s.log.Debug("contrôle d'Argo CD en échec", "err", err)
+		s.log.Debug("Argo CD check failed", "err", err)
 		switch classifyError(err) {
 		case causeForbidden:
 			return CheckResult{Message: msgArgoDroit}
@@ -150,7 +150,7 @@ func (s *Service) checkArgo(ctx context.Context) CheckResult {
 		}
 		return failure(err)
 	}
-	return CheckResult{OK: true, Message: "ApplicationSet « applications » présente"}
+	return CheckResult{OK: true, Message: "ApplicationSet \"applications\" present"}
 }
 
 // callWithContext exécute fn et abandonne dès que ctx est terminé. Pour les appels sans contexte natif (Discovery).

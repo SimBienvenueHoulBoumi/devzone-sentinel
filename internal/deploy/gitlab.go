@@ -17,14 +17,14 @@ import (
 
 var (
 	// ErrUnavailable signale une écriture impossible faute de configuration : jeton absent ou illisible, GitLab non réglé (503).
-	ErrUnavailable = errors.New("écriture de déploiement indisponible")
+	ErrUnavailable = errors.New("deployment writes unavailable")
 	// ErrGitLab signale un échec de l'appel GitLab ; le détail reste dans les journaux, jamais dans la réponse (502).
-	ErrGitLab = errors.New("échec de l'appel GitLab")
+	ErrGitLab = errors.New("GitLab call failed")
 	// ErrNotFound signale un fichier de déploiement absent (404).
-	ErrNotFound = errors.New("déploiement introuvable")
+	ErrNotFound = errors.New("deployment not found")
 	// ErrTokenMismatch signale qu'aucun jeton n'est autorisé vers l'hôte de la connexion : le jeton doit être saisi à nouveau.
 	// Il reste une erreur de ErrUnavailable (503 côté API), et aucune requête n'est envoyée.
-	ErrTokenMismatch = fmt.Errorf("%w (jeton à saisir à nouveau)", ErrUnavailable)
+	ErrTokenMismatch = fmt.Errorf("%w (token to enter again)", ErrUnavailable)
 )
 
 // StatusError porte le statut HTTP d'une réponse GitLab en échec. Pourquoi un type : l'appelant le lit par errors.As, sans comparer de texte.
@@ -34,7 +34,7 @@ type StatusError struct {
 
 // Error garde le texte historique : le détail ne sort que dans les journaux.
 func (e *StatusError) Error() string {
-	return fmt.Sprintf("%v (statut %d)", ErrGitLab, e.Code)
+	return fmt.Sprintf("%v (status %d)", ErrGitLab, e.Code)
 }
 
 // Unwrap rattache l'erreur à ErrGitLab, pour que errors.Is continue de la reconnaître.
@@ -240,13 +240,13 @@ func (g *GitLab) TokenExpiry(ctx context.Context) (*time.Time, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, gitlabMaxBody))
-		return nil, fmt.Errorf("%w (statut %d)", ErrGitLab, resp.StatusCode)
+		return nil, fmt.Errorf("%w (status %d)", ErrGitLab, resp.StatusCode)
 	}
 	var tok struct {
 		ExpiresAt *string `json:"expires_at"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, gitlabMaxBody)).Decode(&tok); err != nil {
-		return nil, fmt.Errorf("%w (réponse illisible)", ErrGitLab)
+		return nil, fmt.Errorf("%w (unreadable answer)", ErrGitLab)
 	}
 	if tok.ExpiresAt == nil || *tok.ExpiresAt == "" {
 		return nil, nil
@@ -318,11 +318,11 @@ func (g *GitLab) getFile(ctx context.Context, c Connection, path string) (bool, 
 	case resp.StatusCode == http.StatusNotFound:
 		return false, nil, nil
 	case resp.StatusCode != http.StatusOK:
-		return false, nil, fmt.Errorf("%w (statut %d)", ErrGitLab, resp.StatusCode)
+		return false, nil, fmt.Errorf("%w (status %d)", ErrGitLab, resp.StatusCode)
 	}
 	var f gitlabFile
 	if err := json.NewDecoder(io.LimitReader(resp.Body, gitlabMaxBody)).Decode(&f); err != nil {
-		return false, nil, fmt.Errorf("%w (réponse illisible)", ErrGitLab)
+		return false, nil, fmt.Errorf("%w (unreadable answer)", ErrGitLab)
 	}
 	content, err := base64.StdEncoding.DecodeString(f.Content)
 	if err != nil {
@@ -335,7 +335,7 @@ func (g *GitLab) getFile(ctx context.Context, c Connection, path string) (bool, 
 func (g *GitLab) commit(ctx context.Context, c Connection, body gitlabCommit) error {
 	raw, err := json.Marshal(body)
 	if err != nil {
-		return fmt.Errorf("%w (corps invalide)", ErrGitLab)
+		return fmt.Errorf("%w (invalid body)", ErrGitLab)
 	}
 	resp, err := g.do(ctx, http.MethodPost, c.projectURL()+"/repository/commits", c.Token, bytes.NewReader(raw))
 	if err != nil {
@@ -344,7 +344,7 @@ func (g *GitLab) commit(ctx context.Context, c Connection, body gitlabCommit) er
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, gitlabMaxBody))
 	if resp.StatusCode != http.StatusCreated {
-		return fmt.Errorf("%w (statut %d)", ErrGitLab, resp.StatusCode)
+		return fmt.Errorf("%w (status %d)", ErrGitLab, resp.StatusCode)
 	}
 	return nil
 }
@@ -353,7 +353,7 @@ func (g *GitLab) commit(ctx context.Context, c Connection, body gitlabCommit) er
 func (g *GitLab) do(ctx context.Context, method, endpoint, token string, body io.Reader) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
 	if err != nil {
-		return nil, fmt.Errorf("%w (requête invalide)", ErrGitLab)
+		return nil, fmt.Errorf("%w (invalid request)", ErrGitLab)
 	}
 	req.Header.Set("PRIVATE-TOKEN", token)
 	req.Header.Set("Accept", "application/json")

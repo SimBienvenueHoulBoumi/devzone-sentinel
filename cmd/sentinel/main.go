@@ -64,7 +64,7 @@ func main() {
 	eventsPersister := events.NewPersister(cfg.MetricsDir, bus, logger)
 	if err := eventsPersister.Load(); err != nil {
 		// Un instantané illisible ne doit pas empêcher le démarrage : on repart à vide.
-		logger.Warn("instantané d'événements ignoré", "err", err)
+		logger.Warn("events snapshot ignored", "err", err)
 	}
 
 	store := watch.NewStore()
@@ -80,7 +80,7 @@ func main() {
 	persister := metrics.NewPersister(cfg.MetricsDir, metricsStore, logger)
 	if err := persister.Load(time.Now()); err != nil {
 		// Un instantané illisible ne doit pas empêcher le démarrage : on repart à vide.
-		logger.Warn("instantané de métriques ignoré", "err", err)
+		logger.Warn("metrics snapshot ignored", "err", err)
 	}
 	collector := metrics.NewCollector(metrics.NewKubeSource(client), metricsStore, cfg.MetricsInterval, logger)
 	// Saturation : lit les mesures du magasin et publie les débuts et fins de saturation des nœuds.
@@ -111,7 +111,7 @@ func main() {
 	clusterStore := clusters.NewStore(client, ownNamespace, os.Getenv("CLUSTERS_CONFIGMAP"), logger)
 	clusterRegistry := clusters.NewRegistry(clusterStore, bus, logger, time.Now)
 	platformURL := os.Getenv("PLATFORM_URL")
-	logger.Info("registre des clusters", "configmap", os.Getenv("CLUSTERS_CONFIGMAP"), "platform_configured", platformURL != "")
+	logger.Info("cluster registry", "configmap", os.Getenv("CLUSTERS_CONFIGMAP"), "platform_configured", platformURL != "")
 
 	// Signed instructions: without a key file, audit routes stay unavailable and the agent learns no key.
 	var auditSvc *audit.Service
@@ -126,7 +126,7 @@ func main() {
 	}
 	logger.Info("signed instructions", "enabled", auditSvc != nil)
 
-	logger.Info("API de déploiement", "gitlab_configured", cfg.DeployGitLabURL != "" && cfg.DeployProject != "" && cfg.DeployTokenFile != "")
+	logger.Info("deployment API", "gitlab_configured", cfg.DeployGitLabURL != "" && cfg.DeployProject != "" && cfg.DeployTokenFile != "")
 	deployDeps := api.DeployDeps{
 		Git:            gitlab,
 		Apps:           deploy.NewArgoReader(dynClient),
@@ -142,11 +142,11 @@ func main() {
 	// Liens du portail : Ingress, plus les IngressRoute Traefik si leur CRD est présent.
 	linkSources := []links.LinkSource{links.NewIngressLinkSource(watcher.IngressLister())}
 	if ok, err := links.IngressRouteAvailable(client.Discovery()); err != nil {
-		logger.Warn("découverte des IngressRoute impossible, source ignorée", "err", err)
+		logger.Warn("IngressRoute discovery failed, source ignored", "err", err)
 	} else if ok {
 		linkSources = append(linkSources, links.NewIngressRouteLinkSource(links.StartIngressRouteLister(ctx, dynClient)))
 	} else {
-		logger.Info("CRD IngressRoute absent, source ignorée")
+		logger.Info("IngressRoute CRD absent, source ignored")
 	}
 
 	// Le jeton des sondes n'est jamais journalisé : on indique seulement si la route est active.
@@ -213,7 +213,7 @@ func main() {
 		keeper := &localreg.Keeper{Registry: clusterRegistry, Secrets: client.CoreV1().Secrets(ownNamespace),
 			SecretName: secret, Name: name, Environment: env, Log: logger}
 		go keeper.Run(ctx)
-		logger.Info("enregistrement du cluster local", "cluster", name, "secret", secret)
+		logger.Info("local cluster registration", "cluster", name, "secret", secret)
 	}
 
 	go func() {
@@ -237,10 +237,10 @@ func main() {
 	}
 	// Dernier instantané à l'arrêt : sans lui, jusqu'à 5 min de courbes seraient perdues.
 	if err := persister.Save(); err != nil {
-		logger.Error("sauvegarde finale des métriques impossible", "err", err)
+		logger.Error("final metrics save failed", "err", err)
 	}
 	// Même principe pour les événements : le dernier état du journal doit survivre à l'arrêt.
 	if err := eventsPersister.Save(); err != nil {
-		logger.Error("sauvegarde finale des événements impossible", "err", err)
+		logger.Error("final events save failed", "err", err)
 	}
 }

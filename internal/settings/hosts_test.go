@@ -56,7 +56,7 @@ func TestChangeHostClearsToken(t *testing.T) {
 	}
 	evs := f.bus.all()
 	last := evs[len(evs)-1]
-	if last.Kind != events.KindSettings || !strings.Contains(last.Message, "jeton GitLab effacé") {
+	if last.Kind != events.KindSettings || !strings.Contains(last.Message, "GitLab token cleared") {
 		t.Fatalf("événement d'effacement absent : %+v", last)
 	}
 	if strings.Contains(f.logs.String(), testToken) || strings.Contains(last.Message, testToken) {
@@ -85,7 +85,7 @@ func TestSameHostKeepsToken(t *testing.T) {
 		t.Fatal("présence du jeton perdue")
 	}
 	for _, e := range f.bus.all() {
-		if strings.Contains(e.Message, "effacé") {
+		if strings.Contains(e.Message, "cleared") {
 			t.Fatalf("événement d'effacement inattendu : %q", e.Message)
 		}
 	}
@@ -106,7 +106,7 @@ func TestUpdateRefusesHostOutsideList(t *testing.T) {
 		t.Fatalf("champs = %+v", fields)
 	}
 	for _, fe := range fields {
-		if fe.Message != "Hôte non autorisé" {
+		if fe.Message != "Host not allowed" {
 			t.Fatalf("message = %q", fe.Message)
 		}
 	}
@@ -134,7 +134,7 @@ func TestExplicitAllowedListReplacesInitialHosts(t *testing.T) {
 	store := NewStore(initialSettings())
 	svc := NewService(client, nil, Options{Namespace: testNS, AllowedHosts: []string{"GitLab.devzone.internal", " "}}, store, nil, nil, nil)
 	fields := svc.checkAllowedHosts(map[string]string{KeyRegistryURL: "https://harbor.devzone.internal"})
-	if len(fields) != 1 || fields[0].Message != "Hôte non autorisé" {
+	if len(fields) != 1 || fields[0].Message != "Host not allowed" {
 		t.Fatalf("harbor admis alors qu'absent de la liste : %+v", fields)
 	}
 	if fields := svc.checkAllowedHosts(map[string]string{KeyGitOpsURL: "https://gitlab.devzone.internal"}); len(fields) != 0 {
@@ -157,7 +157,7 @@ func TestRegistryRedirectNotFollowed(t *testing.T) {
 
 	f := newFixture(t)
 	res := f.svc.checkRegistry(context.Background(), harbor.URL)
-	if res.OK || res.Message != "Service injoignable." {
+	if res.OK || res.Message != "Service unreachable." {
 		t.Fatalf("registre = %+v, attendu un échec", res)
 	}
 	if n := cible.Load(); n != 0 {
@@ -187,7 +187,7 @@ func TestStatusNoRequestWhenTokenHostDiffers(t *testing.T) {
 	// Jeton saisi pour un autre hôte : aucun appel, statut explicite.
 	f.store.SetToken(testToken, "gitlab-ancien.devzone.internal")
 	st := f.svc.Status(context.Background())
-	if st.GitOps.OK || st.GitOps.Message != "Jeton à saisir à nouveau" {
+	if st.GitOps.OK || st.GitOps.Message != "Token to enter again" {
 		t.Fatalf("gitops = %+v", st.GitOps)
 	}
 	if n := appels.Load(); n != 0 {

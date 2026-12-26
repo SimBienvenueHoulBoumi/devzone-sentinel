@@ -75,15 +75,15 @@ func (p *Persister) Load(now time.Time) error {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("lecture de l'instantané : %w", err)
+		return fmt.Errorf("read snapshot: %w", err)
 	}
 
 	var f snapshotFile
 	if err := json.Unmarshal(raw, &f); err != nil {
-		return fmt.Errorf("décodage de l'instantané : %w", err)
+		return fmt.Errorf("decode snapshot: %w", err)
 	}
 	if f.Version != snapshotVersion {
-		return fmt.Errorf("version d'instantané %d non prise en charge", f.Version)
+		return fmt.Errorf("unsupported snapshot version %d", f.Version)
 	}
 
 	data := make([]SeriesData, 0, len(f.Series))
@@ -98,7 +98,7 @@ func (p *Persister) Load(now time.Time) error {
 		})
 	}
 	p.store.Import(data, now)
-	p.logger.Info("métriques rechargées", "series", len(data), "savedAt", f.SavedAt)
+	p.logger.Info("metrics reloaded", "series", len(data), "savedAt", f.SavedAt)
 	return nil
 }
 
@@ -109,7 +109,7 @@ func (p *Persister) Save() error {
 		return nil
 	}
 	if err := os.MkdirAll(p.dir, 0o755); err != nil {
-		return fmt.Errorf("création du répertoire de métriques : %w", err)
+		return fmt.Errorf("create metrics directory: %w", err)
 	}
 
 	f := snapshotFile{Version: snapshotVersion, SavedAt: time.Now().UTC()}
@@ -128,12 +128,12 @@ func (p *Persister) Save() error {
 	}
 	buf, err := json.Marshal(f)
 	if err != nil {
-		return fmt.Errorf("encodage de l'instantané : %w", err)
+		return fmt.Errorf("encode snapshot: %w", err)
 	}
 
 	tmp, err := os.CreateTemp(p.dir, snapshotFileName+".*.tmp")
 	if err != nil {
-		return fmt.Errorf("fichier temporaire d'instantané : %w", err)
+		return fmt.Errorf("snapshot temporary file: %w", err)
 	}
 	tmpName := tmp.Name()
 	// Tant que le renommage n'a pas réussi, le temporaire ne doit pas rester sur le volume.
@@ -143,7 +143,7 @@ func (p *Persister) Save() error {
 	}
 	if err := os.Rename(tmpName, p.path()); err != nil {
 		_ = os.Remove(tmpName)
-		return fmt.Errorf("renommage de l'instantané : %w", err)
+		return fmt.Errorf("rename snapshot: %w", err)
 	}
 	return nil
 }
@@ -162,7 +162,7 @@ func (p *Persister) Run(ctx context.Context) {
 			return
 		case <-ticker.C:
 			if err := p.Save(); err != nil {
-				p.logger.Error("sauvegarde des métriques impossible", "err", err)
+				p.logger.Error("metrics save failed", "err", err)
 			}
 		}
 	}
@@ -178,14 +178,14 @@ func (p *Persister) path() string {
 func writeAndSync(f *os.File, buf []byte) error {
 	if _, err := f.Write(buf); err != nil {
 		_ = f.Close()
-		return fmt.Errorf("écriture de l'instantané : %w", err)
+		return fmt.Errorf("write snapshot: %w", err)
 	}
 	if err := f.Sync(); err != nil {
 		_ = f.Close()
-		return fmt.Errorf("synchronisation de l'instantané : %w", err)
+		return fmt.Errorf("sync snapshot: %w", err)
 	}
 	if err := f.Close(); err != nil {
-		return fmt.Errorf("fermeture de l'instantané : %w", err)
+		return fmt.Errorf("close snapshot: %w", err)
 	}
 	return nil
 }

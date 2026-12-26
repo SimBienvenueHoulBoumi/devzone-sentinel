@@ -84,7 +84,7 @@ func (h *Handler) handleClusters(w http.ResponseWriter, r *http.Request) {
 		}
 		info, err := h.deploy.Cluster.Info(r.Context())
 		if err != nil {
-			slog.Warn("lecture du cluster impossible", "err", err)
+			slog.Warn("cluster read failed", "err", err)
 			writeError(w, http.StatusServiceUnavailable, "unavailable")
 			return
 		}
@@ -93,7 +93,7 @@ func (h *Handler) handleClusters(w http.ResponseWriter, r *http.Request) {
 	if h.registry != nil {
 		registered, err := h.registry.List(r.Context())
 		if err != nil {
-			slog.Warn("lecture du registre des clusters impossible", "err", err)
+			slog.Warn("cluster registry read failed", "err", err)
 			writeError(w, http.StatusServiceUnavailable, "unavailable")
 			return
 		}
@@ -160,7 +160,7 @@ func (h *Handler) listDeployments(w http.ResponseWriter, r *http.Request) {
 	if h.deploy.Apps != nil {
 		apps, err := h.deploy.Apps.List(r.Context())
 		if err != nil {
-			slog.Warn("lecture des déploiements impossible", "err", err)
+			slog.Warn("deployments read failed", "err", err)
 			writeError(w, http.StatusServiceUnavailable, "unavailable")
 			return
 		}
@@ -224,7 +224,7 @@ func (h *Handler) createDeployment(w http.ResponseWriter, r *http.Request) {
 		h.writeDeployError(w, err)
 		return
 	}
-	h.publishDeployment(req.Namespace, req.Name, "déploiement : "+req.Image)
+	h.publishDeployment(req.Namespace, req.Name, "deployment: "+req.Image)
 
 	status := http.StatusOK
 	if created {
@@ -270,10 +270,10 @@ func (h *Handler) writeDeployError(w http.ResponseWriter, err error) {
 	case errors.Is(err, deploy.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found")
 	case errors.Is(err, deploy.ErrGitLab):
-		slog.Error("écriture GitLab échouée", "err", err)
+		slog.Error("GitLab write failed", "err", err)
 		writeError(w, http.StatusBadGateway, "upstream_error")
 	default:
-		slog.Error("écriture de déploiement échouée", "err", err)
+		slog.Error("deployment write failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal")
 	}
 }

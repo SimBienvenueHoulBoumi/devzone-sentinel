@@ -29,13 +29,13 @@ const (
 
 // Messages affichés à l'utilisateur. Ils ne contiennent aucun détail interne : le détail reste dans les journaux.
 const (
-	msgTLS        = "Certificat non reconnu : l'autorité de la plateforme n'est pas installée dans la console."
-	msgDNS        = "Nom d'hôte introuvable depuis le cluster."
-	msgTimeout    = "Pas de réponse dans le délai (5 s)."
-	msgAuth       = "Accès refusé par le service : vérifier le jeton."
-	msgArgoDroit  = "Droits insuffisants pour lire les ApplicationSet."
-	msgArgoAbsent = "Socle de déploiement non installé (ApplicationSet « applications » absente)."
-	msgOther      = "Service injoignable."
+	msgTLS        = "Certificate not trusted: the platform certificate authority is not installed in the console."
+	msgDNS        = "Host name not found from the cluster."
+	msgTimeout    = "No answer in time (5 s)."
+	msgAuth       = "Access denied by the service: check the token."
+	msgArgoDroit  = "Not allowed to read the ApplicationSets."
+	msgArgoAbsent = "Deployment base not installed (ApplicationSet \"applications\" absent)."
+	msgOther      = "Service unreachable."
 )
 
 // classifyError range une erreur dans une cause.

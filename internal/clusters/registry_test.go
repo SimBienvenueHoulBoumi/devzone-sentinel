@@ -285,7 +285,7 @@ func TestHeartbeatConnectedThenUnreachable(t *testing.T) {
 	if s := mustList(t, env)[0].Status; s != StatusUnreachable {
 		t.Fatalf("à 45 s : %s, attendu injoignable", s)
 	}
-	if !containsMessage(env.bus.messages(), "injoignable") {
+	if !containsMessage(env.bus.messages(), "unreachable") {
 		t.Fatalf("aucun événement d'injoignabilité : %v", env.bus.messages())
 	}
 
@@ -314,7 +314,7 @@ func TestSweepPublishesOnlyOnTransition(t *testing.T) {
 	env.reg.Sweep()
 	count := 0
 	for _, m := range env.bus.messages() {
-		if strings.Contains(m, "injoignable") {
+		if strings.Contains(m, "unreachable") {
 			count++
 		}
 	}

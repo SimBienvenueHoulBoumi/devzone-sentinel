@@ -322,7 +322,7 @@ func TestTokensAbsentFromAPILogs(t *testing.T) {
 
 	logs := buf.String()
 	// Garde-fou : la capture doit avoir reçu les traces du parcours, sinon le test ne prouve rien.
-	if !strings.Contains(logs, "agent enregistré") {
+	if !strings.Contains(logs, "agent registered") {
 		t.Fatalf("aucune trace capturée, le test serait vide :\n%s", logs)
 	}
 	if strings.Contains(logs, token) || strings.Contains(logs, agentToken) {

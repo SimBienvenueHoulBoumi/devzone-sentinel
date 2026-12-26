@@ -128,7 +128,7 @@ func (h *Handler) writeClusterError(w http.ResponseWriter, err error) {
 	case errors.Is(err, clusters.ErrUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "unavailable")
 	default:
-		slog.Error("registre des clusters en échec", "err", err)
+		slog.Error("cluster registry failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal")
 	}
 }

@@ -172,9 +172,9 @@ func (r *Registry) CreateRegistration(ctx context.Context, actor, name, environm
 		return Created{}, err
 	}
 
-	r.log.Info("enregistrement de cluster créé", "registrationId", id, "cluster", name, "environnement", environment, "auteur", actor)
+	r.log.Info("cluster registration created", "registrationId", id, "cluster", name, "environment", environment, "actor", actor)
 	r.publish(events.SourceConsole, events.SeverityInfo, name,
-		fmt.Sprintf("enregistrement du cluster « %s » (%s) créé (par %s), jeton valable 1 h", name, environment, actor))
+		fmt.Sprintf("registration of cluster %q (%s) created (by %s), token valid 1 h", name, environment, actor))
 	return Created{RegistrationID: id, Token: token, ExpiresAt: reg.ExpiresAt}, nil
 }
 
@@ -231,9 +231,9 @@ func (r *Registry) Exchange(ctx context.Context, token string, info AgentInfo) (
 	}
 
 	r.presence[clusterID] = &presence{name: cluster.Name, info: info}
-	r.log.Info("agent enregistré", "cluster", cluster.Name, "clusterId", clusterID)
+	r.log.Info("agent registered", "cluster", cluster.Name, "clusterId", clusterID)
 	r.publish(events.SourceAgent, events.SeverityInfo, cluster.Name,
-		fmt.Sprintf("cluster « %s » enregistré", cluster.Name))
+		fmt.Sprintf("cluster %q registered", cluster.Name))
 	return clusterID, agentToken, nil
 }
 
@@ -282,7 +282,7 @@ func (r *Registry) Heartbeat(cluster Cluster, info AgentInfo) error {
 	if p.reported != StatusConnected {
 		p.reported = StatusConnected
 		r.publish(events.SourceAgent, events.SeverityInfo, cluster.Name,
-			fmt.Sprintf("cluster « %s » connecté", cluster.Name))
+			fmt.Sprintf("cluster %q connected", cluster.Name))
 	}
 	return nil
 }
@@ -300,7 +300,7 @@ func (r *Registry) Sweep() {
 		p.reported = StatusUnreachable
 		r.log.Warn("cluster injoignable", "cluster", p.name, "depuis", p.lastSeen.UTC().Format(time.RFC3339))
 		r.publish(events.SourceAgent, events.SeverityWarning, p.name,
-			fmt.Sprintf("cluster « %s » injoignable depuis %s", p.name, p.lastSeen.UTC().Format(time.RFC3339)))
+			fmt.Sprintf("cluster %q unreachable since %s", p.name, p.lastSeen.UTC().Format(time.RFC3339)))
 	}
 }
 

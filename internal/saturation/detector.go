@@ -139,7 +139,7 @@ func (d *Detector) observe(metric, node string, st *nodeState, value float64) {
 		if !st.saturated && st.over >= d.samples {
 			st.saturated = true
 			d.publish(events.KindSaturationStart, events.SeverityWarning, node, fmt.Sprintf(
-				"%s du nœud au-dessus de %.0f %% pendant %d mesures consécutives (valeur actuelle %.1f %%)",
+				"node %s above %.0f %% for %d consecutive samples (current value %.1f %%)",
 				label(metric), d.threshold, d.samples, value))
 		}
 		return
@@ -148,7 +148,7 @@ func (d *Detector) observe(metric, node string, st *nodeState, value float64) {
 	if st.saturated {
 		st.saturated = false
 		d.publish(events.KindSaturationEnd, events.SeverityInfo, node, fmt.Sprintf(
-			"%s du nœud revenu sous %.0f %% (valeur actuelle %.1f %%)", label(metric), d.threshold, value))
+			"node %s back under %.0f %% (current value %.1f %%)", label(metric), d.threshold, value))
 	}
 }
 
@@ -170,7 +170,7 @@ func (d *Detector) publish(kind events.Kind, sev events.Severity, node, msg stri
 // label renvoie le nom lisible d'une métrique, pour les messages d'événement.
 func label(metric string) string {
 	if metric == metrics.MetricMemory {
-		return "mémoire"
+		return "memory"
 	}
 	return "CPU"
 }
