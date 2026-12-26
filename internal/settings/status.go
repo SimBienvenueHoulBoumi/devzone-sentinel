@@ -128,7 +128,7 @@ func (s *Service) checkRegistry(ctx context.Context, baseURL string) CheckResult
 		s.log.Debug("registry check: unexpected status", "status", resp.StatusCode)
 		return CheckResult{Message: causeMessage(causeFromStatus(resp.StatusCode))}
 	}
-	return CheckResult{OK: true, Message: "registre joignable"}
+	return CheckResult{OK: true, Message: "registry reachable"}
 }
 
 // checkArgo vérifie que l'ApplicationSet de déploiement existe dans le namespace du pod.

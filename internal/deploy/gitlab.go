@@ -254,7 +254,7 @@ func (g *GitLab) TokenExpiry(ctx context.Context) (*time.Time, error) {
 	// GitLab renvoie une date « AAAA-MM-JJ » : on la situe à minuit UTC.
 	t, err := time.Parse("2006-01-02", *tok.ExpiresAt)
 	if err != nil {
-		return nil, fmt.Errorf("%w (date illisible)", ErrGitLab)
+		return nil, fmt.Errorf("%w (unreadable date)", ErrGitLab)
 	}
 	return &t, nil
 }
@@ -326,7 +326,7 @@ func (g *GitLab) getFile(ctx context.Context, c Connection, path string) (bool, 
 	}
 	content, err := base64.StdEncoding.DecodeString(f.Content)
 	if err != nil {
-		return false, nil, fmt.Errorf("%w (contenu illisible)", ErrGitLab)
+		return false, nil, fmt.Errorf("%w (unreadable content)", ErrGitLab)
 	}
 	return true, content, nil
 }
