@@ -16,7 +16,7 @@ const tokenBytes = 32
 func newToken() (string, error) {
 	buf := make([]byte, tokenBytes)
 	if _, err := rand.Read(buf); err != nil {
-		return "", fmt.Errorf("génération du jeton: %w", err)
+		return "", fmt.Errorf("generate token: %w", err)
 	}
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
@@ -25,7 +25,7 @@ func newToken() (string, error) {
 func newID() (string, error) {
 	buf := make([]byte, 12)
 	if _, err := rand.Read(buf); err != nil {
-		return "", fmt.Errorf("génération de l'identifiant: %w", err)
+		return "", fmt.Errorf("generate identifier: %w", err)
 	}
 	return hex.EncodeToString(buf), nil
 }

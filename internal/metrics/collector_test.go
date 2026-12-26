@@ -143,7 +143,7 @@ func TestCollectMetricsAPIAbsent(t *testing.T) {
 	c.Collect(context.Background())
 	c.Collect(context.Background())
 
-	if n := strings.Count(logs.String(), "metrics-server non installé"); n != 1 {
+	if n := strings.Count(logs.String(), "metrics-server not installed"); n != 1 {
 		t.Fatalf("avertissement d'absence journalisé %d fois, veut 1 ; logs=%s", n, logs.String())
 	}
 	if got := store.Query(Query{Metric: MetricCPU, Scope: ScopeNode, Unit: UnitPercent, From: now.Add(-time.Hour), To: now.Add(time.Hour)}); len(got) != 0 {
@@ -154,7 +154,7 @@ func TestCollectMetricsAPIAbsent(t *testing.T) {
 func TestCollectOtherErrorIsNotSilenced(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	store := NewStore(time.Hour, time.Minute)
-	src := &errSource{err: errors.New("connexion refusée")}
+	src := &errSource{err: errors.New("connection refused")}
 
 	var logs bytes.Buffer
 	c := NewCollector(src, store, time.Minute, slog.New(slog.NewTextHandler(&logs, nil)))
@@ -162,7 +162,7 @@ func TestCollectOtherErrorIsNotSilenced(t *testing.T) {
 	c.Collect(context.Background())
 
 	// Une vraie panne reste visible dans les journaux, contrairement à une simple absence.
-	if !strings.Contains(logs.String(), "connexion refusée") {
+	if !strings.Contains(logs.String(), "connection refused") {
 		t.Fatalf("erreur non journalisée : %s", logs.String())
 	}
 	if c.warned {

@@ -24,9 +24,9 @@ import (
 
 var (
 	// ErrConflict signale une écriture refusée parce que l'objet a changé depuis la lecture (409).
-	ErrConflict = errors.New("conflit de version")
+	ErrConflict = errors.New("version conflict")
 	// ErrUnavailable signale que la ConfigMap ou le Secret de réglages n'existe pas, ou ne peut pas être lu (503).
-	ErrUnavailable = errors.New("réglages indisponibles")
+	ErrUnavailable = errors.New("settings unavailable")
 )
 
 // GitProbe est le client GitLab vu par le service : contrôle de la branche et lecture de l'expiration du jeton.
@@ -37,7 +37,7 @@ type GitProbe interface {
 }
 
 // hostAllowMessage est le message de refus d'un hôte hors de la liste autorisée.
-const hostAllowMessage = "Hôte non autorisé"
+const hostAllowMessage = "Host not allowed"
 
 // Options porte les noms d'objets et le namespace, lus depuis SETTINGS_CONFIGMAP, SETTINGS_SECRET et POD_NAMESPACE.
 // AllowedHosts vient de SETTINGS_ALLOWED_HOSTS ; vide, seuls les hôtes des valeurs initiales sont admis.
@@ -215,7 +215,7 @@ func (s *Service) Update(ctx context.Context, actor string, values map[string]st
 	cms := s.client.CoreV1().ConfigMaps(s.opt.Namespace)
 	cm, err := cms.Get(ctx, s.opt.ConfigMapName, metav1.GetOptions{})
 	if err != nil {
-		return nil, s.mapWriteErr(err, "lecture de la ConfigMap de réglages")
+		return nil, s.mapWriteErr(err, "read the settings ConfigMap")
 	}
 	if cm.Data == nil {
 		cm.Data = map[string]string{}
@@ -225,7 +225,7 @@ func (s *Service) Update(ctx context.Context, actor string, values map[string]st
 	}
 	// Update porte le resourceVersion lu : une écriture concurrente donne un conflit, jamais un écrasement silencieux.
 	if _, err := cms.Update(ctx, cm, metav1.UpdateOptions{}); err != nil {
-		return nil, s.mapWriteErr(err, "écriture de la ConfigMap de réglages")
+		return nil, s.mapWriteErr(err, "write the settings ConfigMap")
 	}
 
 	next := s.store.Snapshot().Settings
@@ -234,11 +234,11 @@ func (s *Service) Update(ctx context.Context, actor string, values map[string]st
 	}
 	s.store.SetSettings(next)
 	fields := sortedKeys(values)
-	msg := fmt.Sprintf("réglages modifiés : %s (par %s)", strings.Join(fields, ", "), actor)
-	s.log.Info("réglages modifiés", "champs", strings.Join(fields, ","), "auteur", actor)
+	msg := fmt.Sprintf("settings changed: %s (by %s)", strings.Join(fields, ", "), actor)
+	s.log.Info("settings changed", "fields", strings.Join(fields, ","), "actor", actor)
 	if clearToken {
-		s.log.Info("jeton GitLab effacé : hôte modifié", "champ", TokenKey, "auteur", actor)
-		msg += " ; jeton GitLab effacé (hôte modifié)"
+		s.log.Info("GitLab token cleared: host changed", "field", TokenKey, "actor", actor)
+		msg += "; GitLab token cleared (host changed)"
 	}
 	s.publish(msg)
 	return nil, nil
@@ -249,7 +249,7 @@ func (s *Service) clearToken(ctx context.Context) error {
 	secs := s.client.CoreV1().Secrets(s.opt.Namespace)
 	sec, err := secs.Get(ctx, s.opt.SecretName, metav1.GetOptions{})
 	if err != nil {
-		return s.mapWriteErr(err, "lecture du Secret de réglages")
+		return s.mapWriteErr(err, "read the settings Secret")
 	}
 	if sec.Data == nil {
 		sec.Data = map[string][]byte{}
@@ -257,7 +257,7 @@ func (s *Service) clearToken(ctx context.Context) error {
 	sec.Data[TokenKey] = []byte{}
 	delete(sec.Data, TokenHostKey)
 	if _, err := secs.Update(ctx, sec, metav1.UpdateOptions{}); err != nil {
-		return s.mapWriteErr(err, "écriture du Secret de réglages")
+		return s.mapWriteErr(err, "write the settings Secret")
 	}
 	s.store.SetToken("", "")
 	return nil
@@ -273,7 +273,7 @@ func (s *Service) SetToken(ctx context.Context, actor, token string) (TokenStatu
 	secs := s.client.CoreV1().Secrets(s.opt.Namespace)
 	sec, err := secs.Get(ctx, s.opt.SecretName, metav1.GetOptions{})
 	if err != nil {
-		return TokenStatus{}, nil, s.mapWriteErr(err, "lecture du Secret de réglages")
+		return TokenStatus{}, nil, s.mapWriteErr(err, "read the settings Secret")
 	}
 	if sec.Data == nil {
 		sec.Data = map[string][]byte{}
@@ -281,12 +281,12 @@ func (s *Service) SetToken(ctx context.Context, actor, token string) (TokenStatu
 	sec.Data[TokenKey] = []byte(token)
 	sec.Data[TokenHostKey] = []byte(host)
 	if _, err := secs.Update(ctx, sec, metav1.UpdateOptions{}); err != nil {
-		return TokenStatus{}, nil, s.mapWriteErr(err, "écriture du Secret de réglages")
+		return TokenStatus{}, nil, s.mapWriteErr(err, "write the settings Secret")
 	}
 	s.store.SetToken(token, host)
 	s.refreshExpiry(ctx)
-	s.log.Info("jeton GitLab mis à jour", "champ", TokenKey, "auteur", actor)
-	s.publish("jeton GitLab mis à jour (par " + actor + ")")
+	s.log.Info("GitLab token updated", "field", TokenKey, "actor", actor)
+	s.publish("GitLab token updated (by " + actor + ")")
 	snap := s.store.Snapshot()
 	return TokenStatus{Present: snap.TokenPresent, ExpiresAt: snap.TokenExpiresAt}, nil, nil
 }
@@ -301,7 +301,7 @@ func (s *Service) refreshExpiry(ctx context.Context) {
 	t, err := s.git.TokenExpiry(cctx)
 	if err != nil {
 		// Le détail reste interne : il ne contient pas le jeton (voir deploy.GitLab).
-		s.log.Debug("expiration du jeton inconnue", "err", err)
+		s.log.Debug("token expiry unknown", "err", err)
 		s.store.SetTokenExpiry(nil)
 		return
 	}
@@ -345,13 +345,13 @@ func nameSelector(name string) func(*metav1.ListOptions) {
 func (s *Service) loadInitial(ctx context.Context) {
 	cm, err := s.client.CoreV1().ConfigMaps(s.opt.Namespace).Get(ctx, s.opt.ConfigMapName, metav1.GetOptions{})
 	if err != nil {
-		s.log.Warn("ConfigMap de réglages non chargée, valeurs initiales conservées", "absente", apierrors.IsNotFound(err))
+		s.log.Warn("settings ConfigMap not loaded, initial values kept", "absent", apierrors.IsNotFound(err))
 	} else {
 		s.applyConfigMap(cm.Data)
 	}
 	sec, err := s.client.CoreV1().Secrets(s.opt.Namespace).Get(ctx, s.opt.SecretName, metav1.GetOptions{})
 	if err != nil {
-		s.log.Warn("Secret de réglages non chargé, jeton GitLab absent", "absent", apierrors.IsNotFound(err))
+		s.log.Warn("settings Secret not loaded, no GitLab token", "absent", apierrors.IsNotFound(err))
 	} else {
 		s.applySecret(sec.Data)
 	}
@@ -383,7 +383,7 @@ func (s *Service) applyConfigMap(data map[string]string) {
 		}
 	}
 	for _, fe := range ValidateValues(values) {
-		s.log.Warn("réglage invalide ignoré", "champ", fe.Field)
+		s.log.Warn("invalid setting ignored", "field", fe.Field)
 		delete(values, fe.Field)
 	}
 	next := s.store.Snapshot().Settings
@@ -404,10 +404,10 @@ func (s *Service) mapWriteErr(err error, what string) error {
 	case apierrors.IsConflict(err):
 		return ErrConflict
 	case apierrors.IsNotFound(err):
-		s.log.Error(what+" impossible : objet absent", "err", err)
+		s.log.Error(what+" failed: object absent", "err", err)
 		return ErrUnavailable
 	default:
-		s.log.Error(what+" impossible", "err", err)
+		s.log.Error(what+" failed", "err", err)
 		return fmt.Errorf("%s: %w", what, err)
 	}
 }
@@ -421,7 +421,7 @@ func (s *Service) publish(msg string) {
 		Source:   events.SourceConsole,
 		Kind:     events.KindSettings,
 		Severity: events.SeverityInfo,
-		Subject:  "réglages",
+		Subject:  "settings",
 		Message:  msg,
 	})
 }

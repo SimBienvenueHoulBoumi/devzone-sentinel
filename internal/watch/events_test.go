@@ -123,7 +123,7 @@ func TestWatchDeletedUnhealthyAppPublishesRecovered(t *testing.T) {
 	}
 	last := got[1]
 	if last.Kind != events.KindAppRecovered || last.Severity != events.SeverityInfo ||
-		last.Subject != "shop/api" || last.Message != "Deployment supprimé" {
+		last.Subject != "shop/api" || last.Message != "Deployment deleted" {
 		t.Fatalf("événement=%+v, veut app_recovered info « Deployment supprimé » sur shop/api", last)
 	}
 	if _, ok := store.Get(AppKey{Kind: KindDeployment, Namespace: "shop", Name: "api"}); ok {

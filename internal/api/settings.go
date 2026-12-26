@@ -196,7 +196,7 @@ func (h *Handler) writeSettingsError(w http.ResponseWriter, err error) {
 	case errors.Is(err, settings.ErrUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "unavailable")
 	default:
-		slog.Error("écriture des réglages échouée", "err", err)
+		slog.Error("settings write failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "internal")
 	}
 }

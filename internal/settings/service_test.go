@@ -397,10 +397,10 @@ func TestStatusFailures(t *testing.T) {
 	f.svc.dyn = dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
 
 	st := f.svc.Status(context.Background())
-	if st.GitOps.OK || st.GitOps.Message != "branche « release » introuvable dans le dépôt" {
+	if st.GitOps.OK || st.GitOps.Message != "branch \"release\" not found in the repository" {
 		t.Fatalf("gitops = %+v", st.GitOps)
 	}
-	if st.Registry.OK || st.Registry.Message != "Service injoignable." {
+	if st.Registry.OK || st.Registry.Message != "Service unreachable." {
 		t.Fatalf("registry = %+v", st.Registry)
 	}
 	if st.ArgoCD.OK || st.ArgoCD.Message != msgArgoAbsent {
@@ -416,7 +416,7 @@ func TestStatusWithoutToken(t *testing.T) {
 	f := newFixture(t)
 	f.svc.git = &fakeGit{}
 	st := f.svc.Status(context.Background())
-	if st.GitOps.OK || st.GitOps.Message != "jeton GitLab absent" {
+	if st.GitOps.OK || st.GitOps.Message != "no GitLab token" {
 		t.Fatalf("gitops = %+v", st.GitOps)
 	}
 }

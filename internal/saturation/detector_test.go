@@ -143,7 +143,7 @@ func TestDetectorMemoryIsTrackedSeparately(t *testing.T) {
 	if len(got) != 1 || got[0].Kind != events.KindSaturationStart || got[0].Subject != "n2" {
 		t.Fatalf("événements=%+v, veut un seul saturation_start sur n2", got)
 	}
-	if !strings.Contains(got[0].Message, "mémoire") {
+	if !strings.Contains(got[0].Message, "memory") {
 		t.Fatalf("message=%q, veut la mention de la mémoire", got[0].Message)
 	}
 }

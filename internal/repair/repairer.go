@@ -121,12 +121,12 @@ func (r *Repairer) handle(ctx context.Context, s watch.AppState) {
 		if r.recorder != nil {
 			r.recorder.Event(s.Key, "Warning", "SentinelGaveUp", "repair quota exceeded, app abandoned until healthy")
 		}
-		r.publish(s.Key, events.SeverityWarning, "réparation abandonnée : quota atteint ("+d.Reason+")")
+		r.publish(s.Key, events.SeverityWarning, "repair given up: quota reached ("+d.Reason+")")
 	case ActionRestart:
 		if r.dryRun.Load() {
 			r.history.Add(Entry{Time: now, Key: s.Key, Action: ActionRestart, Reason: d.Reason, Result: "dry-run", DryRun: true})
 			r.log.Info("dry-run: would restart app", "kind", s.Key.Kind, "namespace", s.Key.Namespace, "name", s.Key.Name, "reason", d.Reason)
-			r.publish(s.Key, events.SeverityInfo, "dry-run : redémarrage simulé ("+d.Reason+")")
+			r.publish(s.Key, events.SeverityInfo, "dry-run: restart simulated ("+d.Reason+")")
 			return
 		}
 		err := r.restarter.Restart(ctx, s.Key, now)
@@ -136,7 +136,7 @@ func (r *Repairer) handle(ctx context.Context, s watch.AppState) {
 			if r.recorder != nil {
 				r.recorder.Event(s.Key, "Warning", "SentinelRestartFailed", "restart failed: "+err.Error())
 			}
-			r.publish(s.Key, events.SeverityWarning, "redémarrage en échec ("+d.Reason+") : "+err.Error())
+			r.publish(s.Key, events.SeverityWarning, "restart failed ("+d.Reason+"): "+err.Error())
 			return
 		}
 		r.history.Add(Entry{Time: now, Key: s.Key, Action: ActionRestart, Reason: d.Reason, Result: "ok"})
@@ -144,6 +144,6 @@ func (r *Repairer) handle(ctx context.Context, s watch.AppState) {
 		if r.recorder != nil {
 			r.recorder.Event(s.Key, "Normal", "SentinelRestart", "restarted app: "+d.Reason)
 		}
-		r.publish(s.Key, events.SeverityInfo, "application redémarrée ("+d.Reason+")")
+		r.publish(s.Key, events.SeverityInfo, "application restarted ("+d.Reason+")")
 	}
 }

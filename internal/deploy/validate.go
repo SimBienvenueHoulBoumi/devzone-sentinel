@@ -70,13 +70,13 @@ func Validate(req Request, opt Options) []FieldError {
 
 	validateImage(req.Image, opt.Registry, add)
 	if req.Port < 1 || req.Port > maxPort {
-		add("port", "port attendu entre 1 et 65535")
+		add("port", "port expected between 1 and 65535")
 	}
 	if !contains(opt.Roles, req.Role) {
-		add("role", "rôle inconnu")
+		add("role", "unknown role")
 	}
 	if req.Replicas < 1 || req.Replicas > maxReplicas {
-		add("replicas", "nombre de réplicas attendu entre 1 et 5")
+		add("replicas", "replicas expected between 1 and 5")
 	}
 	validateQuantity("resources.cpu", req.Resources.CPU, maxCPU, add)
 	validateQuantity("resources.memory", req.Resources.Memory, maxMemory, add)
@@ -89,10 +89,10 @@ func Validate(req Request, opt Options) []FieldError {
 func CheckTarget(namespace, name string, opt Options) []FieldError {
 	var errs []FieldError
 	if !dns1123Label.MatchString(name) || len(name) > nameMaxLen {
-		errs = append(errs, FieldError{Field: "name", Message: "nom DNS-1123 de 40 caractères au plus requis"})
+		errs = append(errs, FieldError{Field: "name", Message: "DNS-1123 name of at most 40 characters required"})
 	}
 	if !contains(opt.Namespaces, namespace) {
-		errs = append(errs, FieldError{Field: "namespace", Message: "namespace non autorisé"})
+		errs = append(errs, FieldError{Field: "namespace", Message: "namespace not allowed"})
 	}
 	return errs
 }
@@ -101,7 +101,7 @@ func CheckTarget(namespace, name string, opt Options) []FieldError {
 func validateImage(image, registry string, add func(field, msg string)) {
 	rest, ok := strings.CutPrefix(image, registry)
 	if !ok || registry == "" {
-		add("image", "image hors du registre autorisé")
+		add("image", "image outside the allowed registry")
 		return
 	}
 	if !imageTag.MatchString(rest) {
@@ -109,7 +109,7 @@ func validateImage(image, registry string, add func(field, msg string)) {
 		return
 	}
 	if tag := rest[strings.LastIndex(rest, ":")+1:]; tag == latestTag {
-		add("image", "le tag latest est refusé, utiliser un tag explicite")
+		add("image", "the latest tag is refused, use an explicit tag")
 	}
 }
 
@@ -117,16 +117,16 @@ func validateImage(image, registry string, add func(field, msg string)) {
 func validateQuantity(field, value, max string, add func(field, msg string)) {
 	q, err := resource.ParseQuantity(value)
 	if err != nil {
-		add(field, "quantité Kubernetes invalide")
+		add(field, "invalid Kubernetes quantity")
 		return
 	}
 	if q.Sign() <= 0 {
-		add(field, "quantité attendue strictement positive")
+		add(field, "quantity expected strictly positive")
 		return
 	}
 	limit := resource.MustParse(max)
 	if q.Cmp(limit) > 0 {
-		add(field, "quantité supérieure à la limite de "+max)
+		add(field, "quantity above the limit of "+max)
 	}
 }
 

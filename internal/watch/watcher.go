@@ -165,7 +165,7 @@ func (w *Watcher) onDelete(obj any) {
 		Kind:     events.KindAppRecovered,
 		Severity: events.SeverityInfo,
 		Subject:  key.Namespace + "/" + key.Name,
-		Message:  string(key.Kind) + " supprimé",
+		Message:  string(key.Kind) + " deleted",
 	})
 }
 
@@ -270,7 +270,7 @@ func (w *Watcher) publishTransition(prev AppState, had bool, state AppState) {
 			Kind:     events.KindAppRecovered,
 			Severity: events.SeverityInfo,
 			Subject:  name,
-			Message:  state.Key.Kind + " rétabli",
+			Message:  state.Key.Kind + " restored",
 		})
 	case !state.Healthy && (!had || prev.Healthy):
 		w.events.Publish(events.Event{

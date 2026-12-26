@@ -20,7 +20,7 @@ const (
 )
 
 // errMetricsAbsent signale que metrics-server n'est pas disponible : ce n'est pas une panne à répéter.
-var errMetricsAbsent = errors.New("API metrics.k8s.io absente")
+var errMetricsAbsent = errors.New("metrics.k8s.io API absent")
 
 // usageJSON est la consommation brute telle que servie par metrics-server (ex. "250m", "1Gi").
 type usageJSON struct {
@@ -134,13 +134,13 @@ func (c *Collector) collectRecommendations(ctx context.Context, now time.Time) {
 	raw, err := c.src.GetRaw(ctx, vpaPath)
 	if err != nil {
 		if !apierrors.IsNotFound(err) && !apierrors.IsForbidden(err) {
-			c.logger.Warn("recommandations du VPA illisibles", "err", err)
+			c.logger.Warn("unreadable VPA recommendations", "err", err)
 		}
 		return
 	}
 	var list vpaListJSON
 	if err := json.Unmarshal(raw, &list); err != nil {
-		c.logger.Warn("recommandations du VPA illisibles", "err", err)
+		c.logger.Warn("unreadable VPA recommendations", "err", err)
 		return
 	}
 	ns, apps := map[string]float64{}, map[string]float64{}
@@ -177,7 +177,7 @@ func (c *Collector) collectNodes(ctx context.Context, now time.Time) {
 	}
 	nodes, err := c.src.ListNodes(ctx)
 	if err != nil {
-		c.logger.Warn("liste des nœuds impossible, usage des nœuds ignoré", "err", err)
+		c.logger.Warn("node listing failed, node usage ignored", "err", err)
 		return
 	}
 
@@ -198,7 +198,7 @@ func (c *Collector) collectNodes(ctx context.Context, now time.Time) {
 		}
 		cpu, memory, err := parseUsage(item.Usage)
 		if err != nil {
-			c.logger.Warn("usage de nœud illisible, ignoré", "node", name, "err", err)
+			c.logger.Warn("unreadable node usage, ignored", "node", name, "err", err)
 			continue
 		}
 		c.store.Append(SeriesKey{Metric: MetricCPU, Scope: ScopeNode, Name: name, Unit: UnitPercent}, now, cpu/alloc.cpuMillicores*100)
@@ -213,7 +213,7 @@ func (c *Collector) collectNodes(ctx context.Context, now time.Time) {
 func (c *Collector) collectPods(ctx context.Context, now time.Time) {
 	pods, err := c.src.ListPods(ctx)
 	if err != nil {
-		c.logger.Warn("liste des pods impossible, usage des pods ignoré", "err", err)
+		c.logger.Warn("pod listing failed, pod usage ignored", "err", err)
 		return
 	}
 	// La mémoire déclarée ne dépend pas de metrics-server : elle est enregistrée même sans lui.
@@ -236,7 +236,7 @@ func (c *Collector) collectPods(ctx context.Context, now time.Time) {
 		ns := item.Metadata.Namespace
 		cpu, mem, err := sumContainers(item.Containers)
 		if err != nil {
-			c.logger.Warn("usage de pod illisible, ignoré", "namespace", ns, "pod", item.Metadata.Name, "err", err)
+			c.logger.Warn("unreadable pod usage, ignored", "namespace", ns, "pod", item.Metadata.Name, "err", err)
 			continue
 		}
 		nsCPU[ns] += cpu
@@ -315,7 +315,7 @@ func (c *Collector) warnAbsentOnce(err error) {
 		return
 	}
 	c.warned = true
-	c.logger.Warn("API metrics.k8s.io absente : metrics-server non installé ou indisponible, séries de métriques vides", "err", err)
+	c.logger.Warn("metrics.k8s.io API absent: metrics-server not installed or unavailable, empty metric series", "err", err)
 }
 
 // logFetchError journalise une erreur de lecture, sauf l'absence de l'API (déjà signalée une fois).
@@ -324,7 +324,7 @@ func (c *Collector) logFetchError(source string, err error) {
 	if errors.Is(err, errMetricsAbsent) {
 		return
 	}
-	c.logger.Warn("lecture des métriques impossible", "source", source, "err", err)
+	c.logger.Warn("metrics read failed", "source", source, "err", err)
 }
 
 // sumContainers additionne l'usage de tous les conteneurs d'un pod.

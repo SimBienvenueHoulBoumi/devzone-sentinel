@@ -180,7 +180,7 @@ func TestPutSettingsHostOutsideList422(t *testing.T) {
 		t.Fatalf("statut %d, attendu 422", rec.Code)
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, settings.KeyGitOpsURL) || !strings.Contains(body, "Hôte non autorisé") {
+	if !strings.Contains(body, settings.KeyGitOpsURL) || !strings.Contains(body, "Host not allowed") {
 		t.Fatalf("champ ou message absent : %s", body)
 	}
 }

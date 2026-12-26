@@ -52,7 +52,7 @@ func NewArgoReader(client dynamic.Interface) *ArgoReader {
 func (a *ArgoReader) List(ctx context.Context) ([]Application, error) {
 	list, err := a.client.Resource(ApplicationGVR).List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("lecture des applications Argo CD: %w", err)
+		return nil, fmt.Errorf("read Argo CD applications: %w", err)
 	}
 	out := []Application{}
 	for i := range list.Items {

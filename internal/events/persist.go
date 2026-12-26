@@ -60,18 +60,18 @@ func (p *Persister) Load() error {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("lecture de l'instantané d'événements : %w", err)
+		return fmt.Errorf("read events snapshot: %w", err)
 	}
 
 	var f eventsFile
 	if err := json.Unmarshal(raw, &f); err != nil {
-		return fmt.Errorf("décodage de l'instantané d'événements : %w", err)
+		return fmt.Errorf("decode events snapshot: %w", err)
 	}
 	if f.Version != eventsSnapshotVersion {
-		return fmt.Errorf("version d'instantané d'événements %d non prise en charge", f.Version)
+		return fmt.Errorf("unsupported events snapshot version %d", f.Version)
 	}
 	p.bus.Restore(f.Events)
-	p.logger.Info("événements rechargés", "events", len(f.Events), "savedAt", f.SavedAt)
+	p.logger.Info("events reloaded", "events", len(f.Events), "savedAt", f.SavedAt)
 	return nil
 }
 
@@ -82,7 +82,7 @@ func (p *Persister) Save() error {
 		return nil
 	}
 	if err := os.MkdirAll(p.dir, 0o755); err != nil {
-		return fmt.Errorf("création du répertoire d'événements : %w", err)
+		return fmt.Errorf("create events directory: %w", err)
 	}
 
 	buf, err := json.Marshal(eventsFile{
@@ -91,12 +91,12 @@ func (p *Persister) Save() error {
 		Events:  p.bus.Snapshot(),
 	})
 	if err != nil {
-		return fmt.Errorf("encodage de l'instantané d'événements : %w", err)
+		return fmt.Errorf("encode events snapshot: %w", err)
 	}
 
 	tmp, err := os.CreateTemp(p.dir, eventsFileName+".*.tmp")
 	if err != nil {
-		return fmt.Errorf("fichier temporaire d'événements : %w", err)
+		return fmt.Errorf("events temporary file: %w", err)
 	}
 	tmpName := tmp.Name()
 	// Tant que le renommage n'a pas réussi, le temporaire ne doit pas rester sur le volume.
@@ -106,7 +106,7 @@ func (p *Persister) Save() error {
 	}
 	if err := os.Rename(tmpName, p.path()); err != nil {
 		_ = os.Remove(tmpName)
-		return fmt.Errorf("renommage de l'instantané d'événements : %w", err)
+		return fmt.Errorf("rename events snapshot: %w", err)
 	}
 	return nil
 }
@@ -125,7 +125,7 @@ func (p *Persister) Run(ctx context.Context) {
 			return
 		case <-ticker.C:
 			if err := p.Save(); err != nil {
-				p.logger.Error("sauvegarde des événements impossible", "err", err)
+				p.logger.Error("events save failed", "err", err)
 			}
 		}
 	}
@@ -142,14 +142,14 @@ func (p *Persister) path() string {
 func writeAndSync(f *os.File, buf []byte) error {
 	if _, err := f.Write(buf); err != nil {
 		_ = f.Close()
-		return fmt.Errorf("écriture de l'instantané d'événements : %w", err)
+		return fmt.Errorf("write events snapshot: %w", err)
 	}
 	if err := f.Sync(); err != nil {
 		_ = f.Close()
-		return fmt.Errorf("synchronisation de l'instantané d'événements : %w", err)
+		return fmt.Errorf("sync events snapshot: %w", err)
 	}
 	if err := f.Close(); err != nil {
-		return fmt.Errorf("fermeture de l'instantané d'événements : %w", err)
+		return fmt.Errorf("close events snapshot: %w", err)
 	}
 	return nil
 }
