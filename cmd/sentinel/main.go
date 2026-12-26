@@ -21,6 +21,7 @@ import (
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/events"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/kube"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/links"
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/localreg"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/members"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/metrics"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/repair"
@@ -199,6 +200,21 @@ func main() {
 	go pruner.Run(ctx)
 	// Balayage des agents : publie l'injoignabilité des clusters qui ne donnent plus signe de vie.
 	go clusterRegistry.Run(ctx)
+	// Cluster qui héberge la console (#168) : son propriétaire reçoit un jeton d'enregistrement sans onboarding.
+	if name := os.Getenv("LOCAL_CLUSTER_NAME"); name != "" && ownNamespace != "" {
+		env := os.Getenv("LOCAL_CLUSTER_ENVIRONMENT")
+		if env == "" {
+			env = "dev"
+		}
+		secret := os.Getenv("LOCAL_REGISTRATION_SECRET")
+		if secret == "" {
+			secret = "sentinel-local-registration"
+		}
+		keeper := &localreg.Keeper{Registry: clusterRegistry, Secrets: client.CoreV1().Secrets(ownNamespace),
+			SecretName: secret, Name: name, Environment: env, Log: logger}
+		go keeper.Run(ctx)
+		logger.Info("enregistrement du cluster local", "cluster", name, "secret", secret)
+	}
 
 	go func() {
 		logger.Info("starting http server", "addr", cfg.ListenAddr)
