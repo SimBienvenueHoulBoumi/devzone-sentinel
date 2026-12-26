@@ -156,6 +156,8 @@ func main() {
 		WithDeploy(deployDeps).
 		WithSettings(settingsSvc).
 		WithClusters(clusterRegistry, platformURL).
+		// Autorité privée du certificat de la plateforme : publiée aux agents, son empreinte dans la commande.
+		WithPlatformCA(os.Getenv("PLATFORM_CA_FILE")).
 		WithAudit(auditSvc)
 	// En local sans registre, le cluster du kubeconfig compte comme connecté : la console s'ouvre (#99).
 	if outOfCluster && os.Getenv("CLUSTERS_CONFIGMAP") == "" {

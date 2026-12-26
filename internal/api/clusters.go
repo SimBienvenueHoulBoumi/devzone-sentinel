@@ -80,7 +80,7 @@ func (h *Handler) handleClusterRegistrations(w http.ResponseWriter, r *http.Requ
 		"registrationId": created.RegistrationID,
 		"token":          created.Token,
 		"expiresAt":      created.ExpiresAt.UTC().Format(time.RFC3339),
-		"command":        installCommand(h.platformURL, created.Token, in.ConfigRepo),
+		"command":        installCommand(h.platformURL, created.Token, h.caPin(), in.ConfigRepo),
 	})
 }
 
