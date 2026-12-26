@@ -257,7 +257,7 @@ func (h *Handler) deleteDeployment(w http.ResponseWriter, r *http.Request, names
 		h.writeDeployError(w, err)
 		return
 	}
-	h.publishDeployment(namespace, name, "suppression")
+	h.publishDeployment(namespace, name, "deletion")
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "accepted"})
 }
 

@@ -30,7 +30,7 @@ var (
 	// ErrConflict signale une écriture refusée parce que la ConfigMap a changé depuis la lecture (409 ou 401 à l'échange).
 	ErrConflict = errors.New("version conflict")
 	// ErrUnavailable signale que la ConfigMap du registre est absente ou illisible (503).
-	ErrUnavailable = errors.New("registre indisponible")
+	ErrUnavailable = errors.New("registry unavailable")
 	// ErrInvalid signale une demande hors règles (nom ou environnement incorrect).
 	ErrInvalid = errors.New("invalid request")
 )

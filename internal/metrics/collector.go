@@ -172,7 +172,7 @@ func (c *Collector) collectRecommendations(ctx context.Context, now time.Time) {
 func (c *Collector) collectNodes(ctx context.Context, now time.Time) {
 	var usage nodeMetricsJSON
 	if err := c.fetchMetrics(ctx, nodeMetricsPath, &usage); err != nil {
-		c.logFetchError("nœuds", err)
+		c.logFetchError("nodes", err)
 		return
 	}
 	nodes, err := c.src.ListNodes(ctx)
