@@ -111,11 +111,21 @@ func validAccess(access, file string) bool {
 	}
 }
 
+// caPin : empreinte de l'autorité de la plateforme, vide sans autorité privée.
+func (h *Handler) caPin() string {
+	_, fp, _ := h.platformCA()
+	return fp
+}
+
 // installCommand : commande d'installation de l'agent. L'opt-in au bootstrap est toujours présent : Argo CD,
-// qui installe ensuite chaque service, est posé dès la connexion du cluster.
-func installCommand(platformURL, token string, repo *configRepoBody) string {
+// qui installe ensuite chaque service, est posé dès la connexion du cluster. Avec une autorité privée, son
+// empreinte (--ca-sha256) : devzonectl télécharge l'autorité et ne la croit que si elle correspond.
+func installCommand(platformURL, token, caPin string, repo *configRepoBody) string {
 	var b strings.Builder
 	b.WriteString("devzonectl agent install --platform " + platformURL + " --token " + token + " --allow-bootstrap")
+	if caPin != "" {
+		b.WriteString(" --ca-sha256 " + caPin)
+	}
 	if repo != nil {
 		b.WriteString(" --config-repo " + repo.URL)
 		if repo.Branch != "" {

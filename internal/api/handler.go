@@ -49,6 +49,8 @@ type Handler struct {
 	membersLimit *tokenBucket
 	// platformURL est l'URL de la plateforme, incluse dans la commande d'installation de l'agent.
 	platformURL string
+	// platformCAFile : autorité du certificat de la plateforme (PEM), publiée aux agents ; vide, aucune.
+	platformCAFile string
 	// localCluster : lancement hors cluster sans registre (#99), le cluster du kubeconfig est surveillé directement.
 	localCluster bool
 	// agentLimit limite le débit de /api/agents/*, par adresse.
@@ -89,6 +91,7 @@ func NewHandler(store *watch.Store, history *repair.History, links links.LinkSou
 	h.mux.HandleFunc("/api/clusters/", h.handleClusterAudit)
 	h.mux.HandleFunc("/api/agents/register", h.handleAgentRegister)
 	h.mux.HandleFunc("/api/agents/connect", h.handleAgentConnect)
+	h.mux.HandleFunc("/api/agents/ca.crt", h.handleAgentCA)
 	h.mux.HandleFunc("/api/setup", h.handleSetup)
 	h.mux.HandleFunc("/api/deployments", h.handleDeployments)
 	// Motif de sous-arbre : /api/deployments/{namespace}/{name} est découpé par handleDeploymentItem.
@@ -119,7 +122,7 @@ func (h *Handler) WithEvents(bus EventsBus, probeToken string) *Handler {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/healthz", "/api/me", "/api/links", "/api/apps", "/api/history", "/api/metrics", "/api/events", "/api/events/stream",
-		"/api/clusters", "/api/clusters/registrations", "/api/agents/register", "/api/agents/connect", "/api/setup",
+		"/api/clusters", "/api/clusters/registrations", "/api/agents/register", "/api/agents/connect", "/api/agents/ca.crt", "/api/setup",
 		"/api/deployments", "/api/settings", "/api/settings/status", "/api/settings/secrets/gitlab-token", "/api/members":
 		h.mux.ServeHTTP(w, r)
 	default:
