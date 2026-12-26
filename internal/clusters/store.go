@@ -26,13 +26,13 @@ const (
 
 var (
 	// ErrUnauthorized signale un jeton inconnu, expiré, déjà utilisé ou sans agent associé (401, sans détail).
-	ErrUnauthorized = errors.New("non autorisé")
+	ErrUnauthorized = errors.New("unauthorized")
 	// ErrConflict signale une écriture refusée parce que la ConfigMap a changé depuis la lecture (409 ou 401 à l'échange).
-	ErrConflict = errors.New("conflit de version")
+	ErrConflict = errors.New("version conflict")
 	// ErrUnavailable signale que la ConfigMap du registre est absente ou illisible (503).
 	ErrUnavailable = errors.New("registre indisponible")
 	// ErrInvalid signale une demande hors règles (nom ou environnement incorrect).
-	ErrInvalid = errors.New("demande invalide")
+	ErrInvalid = errors.New("invalid request")
 )
 
 // Cluster est un cluster enregistré. TokenHash est l'empreinte du jeton propre à l'agent : jamais le jeton.
@@ -84,18 +84,18 @@ func NewStore(client kubernetes.Interface, namespace, name string, log *slog.Log
 func (s *Store) load(ctx context.Context) (*corev1.ConfigMap, state, error) {
 	cm, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, s.name, metav1.GetOptions{})
 	if err != nil {
-		return nil, state{}, s.mapErr(err, "lecture de la ConfigMap du registre")
+		return nil, state{}, s.mapErr(err, "read the registry ConfigMap")
 	}
 	var st state
 	if raw := cm.Data[keyClusters]; raw != "" {
 		if err := json.Unmarshal([]byte(raw), &st.Clusters); err != nil {
-			s.log.Error("registre des clusters illisible", "clé", keyClusters, "err", err)
+			s.log.Error("unreadable cluster registry", "key", keyClusters, "err", err)
 			return nil, state{}, ErrUnavailable
 		}
 	}
 	if raw := cm.Data[keyRegistrations]; raw != "" {
 		if err := json.Unmarshal([]byte(raw), &st.Registrations); err != nil {
-			s.log.Error("enregistrements en attente illisibles", "clé", keyRegistrations, "err", err)
+			s.log.Error("unreadable pending registrations", "key", keyRegistrations, "err", err)
 			return nil, state{}, ErrUnavailable
 		}
 	}
@@ -115,11 +115,11 @@ func (s *Store) save(ctx context.Context, cm *corev1.ConfigMap, st state, now ti
 
 	clustersRaw, err := json.Marshal(nonNilClusters(st.Clusters))
 	if err != nil {
-		return fmt.Errorf("sérialisation des clusters: %w", err)
+		return fmt.Errorf("serialize clusters: %w", err)
 	}
 	regsRaw, err := json.Marshal(nonNilRegistrations(st.Registrations))
 	if err != nil {
-		return fmt.Errorf("sérialisation des enregistrements: %w", err)
+		return fmt.Errorf("serialize registrations: %w", err)
 	}
 	if cm.Data == nil {
 		cm.Data = map[string]string{}
@@ -127,7 +127,7 @@ func (s *Store) save(ctx context.Context, cm *corev1.ConfigMap, st state, now ti
 	cm.Data[keyClusters] = string(clustersRaw)
 	cm.Data[keyRegistrations] = string(regsRaw)
 	if _, err := s.client.CoreV1().ConfigMaps(s.namespace).Update(ctx, cm, metav1.UpdateOptions{}); err != nil {
-		return s.mapErr(err, "écriture de la ConfigMap du registre")
+		return s.mapErr(err, "write the registry ConfigMap")
 	}
 	return nil
 }
@@ -138,10 +138,10 @@ func (s *Store) mapErr(err error, what string) error {
 	case apierrors.IsConflict(err):
 		return ErrConflict
 	case apierrors.IsNotFound(err):
-		s.log.Error(what+" impossible : objet absent", "err", err)
+		s.log.Error(what+" failed: object absent", "err", err)
 		return ErrUnavailable
 	default:
-		s.log.Error(what+" impossible", "err", err)
+		s.log.Error(what+" failed", "err", err)
 		return fmt.Errorf("%s: %w", what, err)
 	}
 }

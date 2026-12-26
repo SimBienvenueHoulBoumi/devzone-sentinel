@@ -107,7 +107,7 @@ func TestRepairPublishesGiveUpAsWarning(t *testing.T) {
 	if rest.count() != 0 {
 		t.Fatalf("redémarrage appelé après abandon")
 	}
-	if len(got) != 1 || got[0].Severity != events.SeverityWarning || !strings.Contains(got[0].Message, "abandonnée") {
+	if len(got) != 1 || got[0].Severity != events.SeverityWarning || !strings.Contains(got[0].Message, "given up") {
 		t.Fatalf("événements=%+v, veut un repair warning « abandonnée »", got)
 	}
 }

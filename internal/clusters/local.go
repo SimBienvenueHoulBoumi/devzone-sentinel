@@ -55,8 +55,8 @@ func (r *Registry) EnsureLocalRegistration(ctx context.Context, name, environmen
 	if err := r.store.save(ctx, cm, st, now); err != nil {
 		return "", false, err
 	}
-	r.log.Info("enregistrement du cluster local créé", "registrationId", id, "cluster", name, "environnement", environment)
+	r.log.Info("local cluster registration created", "registrationId", id, "cluster", name, "environment", environment)
 	r.publish(events.SourceConsole, events.SeverityInfo, name,
-		fmt.Sprintf("enregistrement du cluster local « %s » (%s) préparé pour son propriétaire", name, environment))
+		fmt.Sprintf("registration of the local cluster %q (%s) prepared for its owner", name, environment))
 	return token, false, nil
 }

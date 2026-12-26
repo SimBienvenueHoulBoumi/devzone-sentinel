@@ -43,9 +43,9 @@ func (p *Pruner) Once() int {
 	if n == 0 {
 		return 0
 	}
-	p.logger.Info("activité : événements résolus retirés", "nombre", n, "délai_jours", days)
+	p.logger.Info("activity: resolved events removed", "count", n, "retention_days", days)
 	if err := p.save(); err != nil {
-		p.logger.Warn("activité : sauvegarde après ménage impossible", "err", err)
+		p.logger.Warn("activity: save after pruning failed", "err", err)
 	}
 	return n
 }

@@ -70,7 +70,7 @@ func (k *Keeper) Sync(ctx context.Context) error {
 func (k *Keeper) Run(ctx context.Context) {
 	for {
 		if err := k.Sync(ctx); err != nil {
-			k.Log.Warn("enregistrement du cluster local", "cluster", k.Name, "err", err)
+			k.Log.Warn("local cluster registration", "cluster", k.Name, "err", err)
 		}
 		select {
 		case <-ctx.Done():
