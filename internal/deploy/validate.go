@@ -105,7 +105,7 @@ func validateImage(image, registry string, add func(field, msg string)) {
 		return
 	}
 	if !imageTag.MatchString(rest) {
-		add("image", "image attendue au format <chemin>:<tag>")
+		add("image", "image expected as <path>:<tag>")
 		return
 	}
 	if tag := rest[strings.LastIndex(rest, ":")+1:]; tag == latestTag {

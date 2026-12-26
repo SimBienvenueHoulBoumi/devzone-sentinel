@@ -278,7 +278,7 @@ func (w *Watcher) publishTransition(prev AppState, had bool, state AppState) {
 			Kind:     events.KindAppUnhealthy,
 			Severity: unhealthySeverity(state.Reason),
 			Subject:  name,
-			Message:  state.Key.Kind + " en erreur : " + state.Reason,
+			Message:  state.Key.Kind + " failing: " + state.Reason,
 		})
 	}
 }

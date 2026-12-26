@@ -53,7 +53,7 @@ func ValidateValues(values map[string]string) []FieldError {
 // validateField renvoie le message d'erreur d'une valeur, ou « » si elle est valide.
 func validateField(key, value string) string {
 	if value == "" {
-		return "valeur requise"
+		return "value required"
 	}
 	switch key {
 	case KeyGitOpsURL, KeyRegistryURL:
