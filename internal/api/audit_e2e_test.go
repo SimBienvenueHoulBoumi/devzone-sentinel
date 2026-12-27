@@ -46,14 +46,14 @@ func TestClusterAuditEndToEnd(t *testing.T) {
 		t.Fatalf("heartbeat: %v", err)
 	}
 	deadline := time.Now().Add(3 * time.Second)
-	for !clusterConnected(t, env, "portail") {
+	for !clusterConnected(t, env, "portal") {
 		if time.Now().After(deadline) {
 			t.Fatal("cluster never connected")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	if rec := env.do(http.MethodGet, path, "", "portail", ""); rec.Code != http.StatusNotFound {
+	if rec := env.do(http.MethodGet, path, "", "portal", ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("GET before audit: status %d, want 404", rec.Code)
 	}
 	rec := doAuditRequest(env, http.MethodPost, path, "", "superadmin", "alice")
@@ -166,7 +166,7 @@ func TestClusterAuditEndToEnd(t *testing.T) {
 	var report audit.Report
 	deadline = time.Now().Add(3 * time.Second)
 	for {
-		rec = env.do(http.MethodGet, path, "", "portail", "")
+		rec = env.do(http.MethodGet, path, "", "portal", "")
 		if rec.Code == http.StatusOK {
 			if err := json.Unmarshal(rec.Body.Bytes(), &report); err != nil {
 				t.Fatalf("unreadable report: %v", err)
@@ -208,7 +208,7 @@ func TestClusterAuditEndToEnd(t *testing.T) {
 		}
 		replayCancel()
 	}
-	if rec := env.do(http.MethodGet, path, "", "portail", ""); rec.Code != http.StatusOK {
+	if rec := env.do(http.MethodGet, path, "", "portal", ""); rec.Code != http.StatusOK {
 		t.Fatalf("report lost after replay: status %d", rec.Code)
 	}
 }

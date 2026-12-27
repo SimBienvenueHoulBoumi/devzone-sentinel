@@ -18,7 +18,7 @@ type memoryDirectory struct {
 }
 
 func (d *memoryDirectory) Roles(context.Context) ([]members.Role, error) {
-	return []members.Role{{Key: "portail", DisplayName: "Portal"}, {Key: "superadmin", DisplayName: "Superadmin"}}, nil
+	return []members.Role{{Key: "portal", DisplayName: "Portal"}, {Key: "superadmin", DisplayName: "Superadmin"}}, nil
 }
 func (d *memoryDirectory) Members(context.Context) ([]members.Member, error) { return d.list, nil }
 func (d *memoryDirectory) Invite(_ context.Context, inv members.Invitation) (string, error) {
@@ -38,7 +38,7 @@ func (d *memoryDirectory) Remove(context.Context, members.Member) error  { d.wri
 func membersHandler() (*Handler, *memoryDirectory) {
 	dir := &memoryDirectory{list: []members.Member{
 		{ID: "u1", UserName: "admin", Email: "admin@example.org", DisplayName: "Admin", Roles: []string{"superadmin"}, State: members.StateActive},
-		{ID: "u2", UserName: "ada", Email: "ada@example.org", DisplayName: "Ada", Roles: []string{"portail"}, State: members.StateActive},
+		{ID: "u2", UserName: "ada", Email: "ada@example.org", DisplayName: "Ada", Roles: []string{"portal"}, State: members.StateActive},
 	}}
 	return NewHandler(nil, nil, nil, groupsHeader).WithMembers(members.NewService(dir)), dir
 }
@@ -64,14 +64,14 @@ func TestMembersListAndInvite(t *testing.T) {
 		t.Errorf("grant id leaked: %s", rec.Body)
 	}
 
-	rec = membersRequest(h, http.MethodPost, "/api/members", `{"email":"grace@example.org","givenName":"Grace","familyName":"Hopper","roles":["portail"]}`, "superadmin")
+	rec = membersRequest(h, http.MethodPost, "/api/members", `{"email":"grace@example.org","givenName":"Grace","familyName":"Hopper","roles":["portal"]}`, "superadmin")
 	if rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), `"state":"invited"`) {
 		t.Errorf("POST = %d %s", rec.Code, rec.Body)
 	}
 	for body, want := range map[string]string{
-		`{"email":"bad","givenName":"","familyName":"x","roles":[]}`:                         `"fields":[{"field":"email","message":"invalid"},{"field":"givenName","message":"invalid"},{"field":"roles","message":"invalid"}]`,
-		`{"email":"taken@example.org","givenName":"T","familyName":"K","roles":["portail"]}`: `"error":"member_exists"`,
-		`{"email":"grace@example.org","role":"root"}`:                                        `"error":"bad_request"`,
+		`{"email":"bad","givenName":"","familyName":"x","roles":[]}`:                        `"fields":[{"field":"email","message":"invalid"},{"field":"givenName","message":"invalid"},{"field":"roles","message":"invalid"}]`,
+		`{"email":"taken@example.org","givenName":"T","familyName":"K","roles":["portal"]}`: `"error":"member_exists"`,
+		`{"email":"grace@example.org","role":"root"}`:                                       `"error":"bad_request"`,
 	} {
 		if rec := membersRequest(h, http.MethodPost, "/api/members", body, "superadmin"); !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("POST %s = %d %s, want %s", body, rec.Code, rec.Body, want)
@@ -88,10 +88,10 @@ func TestMembersUpdateRemoveAndGuards(t *testing.T) {
 		method, path, body, groups string
 		code                       int
 	}{
-		{http.MethodGet, "/api/members", "", "portail", http.StatusForbidden},
-		{http.MethodPatch, "/api/members/u2", `{"roles":["portail","superadmin"]}`, "superadmin", http.StatusOK},
+		{http.MethodGet, "/api/members", "", "portal", http.StatusForbidden},
+		{http.MethodPatch, "/api/members/u2", `{"roles":["portal","superadmin"]}`, "superadmin", http.StatusOK},
 		{http.MethodPatch, "/api/members/u2", `{"active":false}`, "superadmin", http.StatusOK},
-		{http.MethodPatch, "/api/members/u1", `{"roles":["portail"]}`, "superadmin", http.StatusConflict},
+		{http.MethodPatch, "/api/members/u1", `{"roles":["portal"]}`, "superadmin", http.StatusConflict},
 		{http.MethodDelete, "/api/members/u1", "", "superadmin", http.StatusConflict},
 		{http.MethodDelete, "/api/members/nobody", "", "superadmin", http.StatusNotFound},
 		{http.MethodDelete, "/api/members/u2", "", "superadmin", http.StatusNoContent},

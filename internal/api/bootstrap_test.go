@@ -33,7 +33,7 @@ func bootstrapHeartbeat(memGi int64, allowed bool) string {
 // clusterBase reads the base state exposed by GET /api/clusters for the only cluster.
 func clusterBase(t *testing.T, env *clusterEnv) map[string]any {
 	t.Helper()
-	rec := env.do(http.MethodGet, "/api/clusters", "", "portail", "")
+	rec := env.do(http.MethodGet, "/api/clusters", "", "portal", "")
 	var views []map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &views); err != nil || len(views) != 1 {
 		t.Fatalf("GET /api/clusters: %s", rec.Body.String())
@@ -105,7 +105,7 @@ func TestClusterBootstrapEndToEnd(t *testing.T) {
 	if rec := post(`{"modules":["traefik","cert-manager","cloudnative-pg","kyverno","harbor"]}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "insufficient_memory") {
 		t.Errorf("over budget: %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := doAuditRequest(env, http.MethodPost, path, `{"modules":["traefik"]}`, "portail", "bob"); rec.Code != http.StatusForbidden {
+	if rec := doAuditRequest(env, http.MethodPost, path, `{"modules":["traefik"]}`, "portal", "bob"); rec.Code != http.StatusForbidden {
 		t.Errorf("portal POST: %d", rec.Code)
 	}
 
@@ -130,7 +130,7 @@ func TestClusterBootstrapEndToEnd(t *testing.T) {
 		t.Fatalf("signature: %v", err)
 	}
 
-	state := decodeBody(t, env.do(http.MethodGet, path, "", "portail", ""))
+	state := decodeBody(t, env.do(http.MethodGet, path, "", "portal", ""))
 	if req, _ := state["request"].(map[string]any); req == nil || req["answered"] != false || req["actor"] != "alice" || req["domain"] != "example.org" {
 		t.Errorf("request before answer = %v", state["request"])
 	}
@@ -144,7 +144,7 @@ func TestClusterBootstrapEndToEnd(t *testing.T) {
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		state = decodeBody(t, env.do(http.MethodGet, path, "", "portail", ""))
+		state = decodeBody(t, env.do(http.MethodGet, path, "", "portal", ""))
 		if req, _ := state["request"].(map[string]any); req != nil && req["answered"] == true {
 			if req["accepted"] != true {
 				t.Errorf("request = %v", req)
@@ -186,23 +186,23 @@ func TestClusterBootstrapRoles(t *testing.T) {
 		want         int
 	}{
 		{http.MethodGet, "", http.StatusForbidden},
-		{http.MethodGet, "portail", http.StatusOK},
-		{http.MethodPost, "portail", http.StatusForbidden},
+		{http.MethodGet, "portal", http.StatusOK},
+		{http.MethodPost, "portal", http.StatusForbidden},
 		{http.MethodDelete, "superadmin", http.StatusMethodNotAllowed},
 	} {
 		if rec := env.do(tc.method, path, "", tc.role, ""); rec.Code != tc.want {
 			t.Errorf("%s %q: %d, want %d", tc.method, tc.role, rec.Code, tc.want)
 		}
 	}
-	if rec := env.do(http.MethodGet, "/api/clusters/unknown/bootstrap", "", "portail", ""); rec.Code != http.StatusNotFound {
+	if rec := env.do(http.MethodGet, "/api/clusters/unknown/bootstrap", "", "portal", ""); rec.Code != http.StatusNotFound {
 		t.Errorf("unknown cluster: %d", rec.Code)
 	}
-	if rec := env.do(http.MethodGet, "/api/clusters/"+clusterID+"/other", "", "portail", ""); rec.Code != http.StatusNotFound {
+	if rec := env.do(http.MethodGet, "/api/clusters/"+clusterID+"/other", "", "portal", ""); rec.Code != http.StatusNotFound {
 		t.Errorf("unknown sub-resource: %d", rec.Code)
 	}
 	// Without a signing key the bootstrap routes are unavailable, like the audit ones.
 	plain := newClusterEnv(t)
-	if rec := plain.do(http.MethodGet, path, "", "portail", ""); rec.Code != http.StatusServiceUnavailable {
+	if rec := plain.do(http.MethodGet, path, "", "portal", ""); rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("without key: %d", rec.Code)
 	}
 }
@@ -259,7 +259,7 @@ func TestBaseModuleRemovalEndToEnd(t *testing.T) {
 	}{
 		{"evil", "superadmin", http.StatusBadRequest, "invalid_modules"},
 		{"kyverno", "superadmin", http.StatusConflict, "module_not_installed"},
-		{"harbor", "portail", http.StatusForbidden, "forbidden"},
+		{"harbor", "portal", http.StatusForbidden, "forbidden"},
 	} {
 		if rec := del(tc.module, tc.role); rec.Code != tc.code || !strings.Contains(rec.Body.String(), tc.reason) {
 			t.Errorf("%s as %q: %d %s", tc.module, tc.role, rec.Code, rec.Body.String())
@@ -288,7 +288,7 @@ func TestBaseModuleRemovalEndToEnd(t *testing.T) {
 	if err := audit.VerifyInstruction(ed25519.PublicKey(pubBytes), ins, fixed); err != nil {
 		t.Fatalf("signature: %v", err)
 	}
-	state := decodeBody(t, env.do(http.MethodGet, "/api/clusters/"+clusterID+"/bootstrap", "", "portail", ""))
+	state := decodeBody(t, env.do(http.MethodGet, "/api/clusters/"+clusterID+"/bootstrap", "", "portal", ""))
 	if rem, _ := state["removal"].(map[string]any); rem == nil || rem["module"] != "harbor" || rem["answered"] != false {
 		t.Errorf("removal before answer = %v", state["removal"])
 	}
@@ -299,7 +299,7 @@ func TestBaseModuleRemovalEndToEnd(t *testing.T) {
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		state = decodeBody(t, env.do(http.MethodGet, "/api/clusters/"+clusterID+"/bootstrap", "", "portail", ""))
+		state = decodeBody(t, env.do(http.MethodGet, "/api/clusters/"+clusterID+"/bootstrap", "", "portal", ""))
 		if rem, _ := state["removal"].(map[string]any); rem != nil && rem["answered"] == true {
 			if rem["accepted"] != false || rem["error"] != "busy" {
 				t.Errorf("removal = %v", rem)

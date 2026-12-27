@@ -84,7 +84,7 @@ func (e *clusterEnv) exchange(t *testing.T, token string) string {
 
 func TestRegistrationRequiresSuperadmin(t *testing.T) {
 	env := newClusterEnv(t)
-	for _, role := range []string{"", "portail"} {
+	for _, role := range []string{"", "portal"} {
 		rec := env.do(http.MethodPost, "/api/clusters/registrations", `{"name":"lab-1","environment":"dev"}`, role, "")
 		if rec.Code != http.StatusForbidden {
 			t.Errorf("role %q: status %d, want 403", role, rec.Code)
@@ -163,7 +163,7 @@ func TestAgentRegisterSingleUseThenUnauthorized(t *testing.T) {
 
 func TestSetupReflectsConnectedCluster(t *testing.T) {
 	env := newClusterEnv(t)
-	if clusterConnected(t, env, "portail") {
+	if clusterConnected(t, env, "portal") {
 		t.Fatal("clusterConnected true without any cluster")
 	}
 	token := env.createRegistration(t, "lab-1")
@@ -178,7 +178,7 @@ func TestSetupReflectsConnectedCluster(t *testing.T) {
 	if err := env.reg.Heartbeat(cl, clusters.AgentInfo{}); err != nil {
 		t.Fatalf("heartbeat: %v", err)
 	}
-	if !clusterConnected(t, env, "portail") {
+	if !clusterConnected(t, env, "portal") {
 		t.Fatal("clusterConnected false after a heartbeat")
 	}
 }
@@ -202,9 +202,9 @@ func TestClustersListsRegisteredForPortal(t *testing.T) {
 	token := env.createRegistration(t, "lab-1")
 	env.exchange(t, token)
 
-	rec := env.do(http.MethodGet, "/api/clusters", "", "portail", "")
+	rec := env.do(http.MethodGet, "/api/clusters", "", "portal", "")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("portail: statut %d", rec.Code)
+		t.Fatalf("portal: status %d", rec.Code)
 	}
 	var out []map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out) != 1 {
@@ -267,7 +267,7 @@ func TestAgentConnectWebSocketHeartbeat(t *testing.T) {
 	// Le message est traité de façon asynchrone : on attend que le cluster passe à « connecté ».
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		if clusterConnected(t, env, "portail") {
+		if clusterConnected(t, env, "portal") {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -301,7 +301,7 @@ func TestAgentConnectRejectsBadMessageType(t *testing.T) {
 	if _, _, err := conn.Read(ctx); err == nil {
 		t.Fatal("link open after an unknown message")
 	}
-	if clusterConnected(t, env, "portail") {
+	if clusterConnected(t, env, "portal") {
 		t.Fatal("cluster connected after an invalid message")
 	}
 }
@@ -356,7 +356,7 @@ func wsURL(srv *httptest.Server) string {
 func TestSetupLocalClusterConnectedWithoutRegistry(t *testing.T) {
 	h := NewHandler(nil, nil, nil, "X-Auth-Request-Groups").WithLocalCluster()
 	env := &clusterEnv{h: h}
-	for _, role := range []string{"portail", "superadmin"} {
+	for _, role := range []string{"portal", "superadmin"} {
 		if !clusterConnected(t, env, role) {
 			t.Errorf("role %q: clusterConnected false, want true for a local run", role)
 		}
@@ -368,7 +368,7 @@ func TestSetupLocalClusterConnectedWithoutRegistry(t *testing.T) {
 
 func TestSetupWithoutLocalClusterStillUsesRegistry(t *testing.T) {
 	env := newClusterEnv(t)
-	if clusterConnected(t, env, "portail") {
+	if clusterConnected(t, env, "portal") {
 		t.Error("clusterConnected true with an empty registry, want false")
 	}
 }

@@ -129,7 +129,7 @@ func TestStreamRequiresSuperadmin(t *testing.T) {
 	defer srv.Close()
 
 	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/events/stream", nil)
-	req.Header.Set("X-Groups", "portail")
+	req.Header.Set("X-Groups", "portal")
 	resp, err := srv.Client().Do(req)
 	if err != nil {
 		t.Fatalf("request: %v", err)

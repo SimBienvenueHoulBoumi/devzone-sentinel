@@ -75,7 +75,7 @@ func newDeployEnv(git *fakeDeployGit, apps DeployApps, cluster DeployCluster) de
 		Options: deploy.Options{
 			Registry:   "harbor.devzone.internal/",
 			Namespaces: []string{"devzone-apps"},
-			Roles:      []string{"portail"},
+			Roles:      []string{"portal"},
 		},
 		Domain: "devzone.internal",
 	})
@@ -96,7 +96,7 @@ func (e deployTestEnv) do(method, path, body, groups, user string) *httptest.Res
 	return rec
 }
 
-const validDeployBody = `{"namespace":"devzone-apps","name":"shop-api","image":"harbor.devzone.internal/shop/api:1.2.3","port":8080,"replicas":2,"role":"portail","resources":{"cpu":"500m","memory":"512Mi"}}`
+const validDeployBody = `{"namespace":"devzone-apps","name":"shop-api","image":"harbor.devzone.internal/shop/api:1.2.3","port":8080,"replicas":2,"role":"portal","resources":{"cpu":"500m","memory":"512Mi"}}`
 
 func decodeBody(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 	t.Helper()
@@ -117,7 +117,7 @@ func TestDeployRoutesRequireSuperadmin(t *testing.T) {
 		{http.MethodDelete, "/api/deployments/devzone-apps/shop-api", ""},
 	}
 	for _, c := range cases {
-		rec := env.do(c.method, c.path, c.body, "portail", "")
+		rec := env.do(c.method, c.path, c.body, "portal", "")
 		if rec.Code != http.StatusForbidden {
 			t.Errorf("%s %s without superadmin: %d, want 403", c.method, c.path, rec.Code)
 		}
@@ -344,7 +344,7 @@ func TestDeployRoutesUnavailableWithoutGit(t *testing.T) {
 		Options: deploy.Options{
 			Registry:   "harbor.devzone.internal/",
 			Namespaces: []string{"devzone-apps"},
-			Roles:      []string{"portail"},
+			Roles:      []string{"portal"},
 		},
 		Domain: "devzone.internal",
 	})

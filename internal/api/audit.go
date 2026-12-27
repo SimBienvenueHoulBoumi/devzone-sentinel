@@ -40,7 +40,7 @@ func (h *Handler) handleClusterAudit(w http.ResponseWriter, r *http.Request) {
 	groups := h.groups(r)
 	switch r.Method {
 	case http.MethodGet:
-		if !hasAny(groups, "portail", "superadmin") {
+		if !canPortalOrSupervise(groups) {
 			writeError(w, http.StatusForbidden, "forbidden")
 			return
 		}

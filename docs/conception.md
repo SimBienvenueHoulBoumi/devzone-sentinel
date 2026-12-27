@@ -115,7 +115,7 @@ Routes de l'API (contrat dans `docs/api.md`) :
 |---|---|---|
 | `GET /healthz` | public | `ok` |
 | `GET /api/me` | toujours autorisé | `{groups, canPortal, canSupervise}` |
-| `GET /api/links` | `portail` ou `superadmin` | liste des liens de services (découverts depuis les Ingress, annotations `devzone.sentinel/name`, `devzone.sentinel/description`, `devzone.sentinel/group`) |
+| `GET /api/links` | `portal` ou `superadmin` | liste des liens de services (découverts depuis les Ingress, annotations `devzone.sentinel/name`, `devzone.sentinel/description`, `devzone.sentinel/group`) |
 | `GET /api/apps` | `superadmin` | état des applications (état, depuis quand, réparations dans l'heure) |
 | `GET /api/history?limit=` | `superadmin` | historique des réparations (du plus récent au plus ancien, défaut 100, max 500) |
 | `GET /api/metrics` | `superadmin` | séries CPU et mémoire |

@@ -33,9 +33,9 @@ func (f *fakeZitadel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.URL.Path {
 	case "/management/v1/projects/p1/roles/_search":
-		_, _ = io.WriteString(w, `{"result":[{"key":"portail","displayName":"Portal"}]}`)
+		_, _ = io.WriteString(w, `{"result":[{"key":"portal","displayName":"Portal"}]}`)
 	case "/management/v1/users/grants/_search":
-		_, _ = io.WriteString(w, `{"result":[{"id":"g1","userId":"u1","userName":"ada","email":"ada@example.org","displayName":"Ada","roleKeys":["portail"]},{"id":"g2","userId":"u2","userName":"bob","email":"bob@example.org","displayName":"Bob","roleKeys":["portail"]}]}`)
+		_, _ = io.WriteString(w, `{"result":[{"id":"g1","userId":"u1","userName":"ada","email":"ada@example.org","displayName":"Ada","roleKeys":["portal"]},{"id":"g2","userId":"u2","userName":"bob","email":"bob@example.org","displayName":"Bob","roleKeys":["portal"]}]}`)
 	case "/management/v1/users/_search":
 		_, _ = io.WriteString(w, `{"result":[{"id":"u1","state":"USER_STATE_ACTIVE"},{"id":"u2","state":"USER_STATE_INITIAL"}]}`)
 	case "/v2/users/human":
@@ -68,7 +68,7 @@ func newDirectory(t *testing.T) (*ZitadelDirectory, *fakeZitadel) {
 func TestZitadelMembersJoinGrantsAndStates(t *testing.T) {
 	dir, fake := newDirectory(t)
 	roles, err := dir.Roles(context.Background())
-	if err != nil || len(roles) != 1 || roles[0].Key != "portail" {
+	if err != nil || len(roles) != 1 || roles[0].Key != "portal" {
 		t.Fatalf("roles = %v, err = %v", roles, err)
 	}
 	members, err := dir.Members(context.Background())
@@ -88,7 +88,7 @@ func TestZitadelMembersJoinGrantsAndStates(t *testing.T) {
 
 func TestZitadelInviteCreatesSendsCodeAndGrants(t *testing.T) {
 	dir, fake := newDirectory(t)
-	id, err := dir.Invite(context.Background(), Invitation{Email: "grace@example.org", GivenName: "Grace", FamilyName: "Hopper", Roles: []string{"portail"}})
+	id, err := dir.Invite(context.Background(), Invitation{Email: "grace@example.org", GivenName: "Grace", FamilyName: "Hopper", Roles: []string{"portal"}})
 	if err != nil || id != "u9" {
 		t.Fatalf("id = %q, err = %v", id, err)
 	}
@@ -100,7 +100,7 @@ func TestZitadelInviteCreatesSendsCodeAndGrants(t *testing.T) {
 	if !reflect.DeepEqual(paths, want) {
 		t.Errorf("paths = %v", paths)
 	}
-	if !strings.Contains(fake.calls[2], `"roleKeys":["portail"]`) || !strings.Contains(fake.calls[2], `"projectId":"p1"`) {
+	if !strings.Contains(fake.calls[2], `"roleKeys":["portal"]`) || !strings.Contains(fake.calls[2], `"projectId":"p1"`) {
 		t.Errorf("grant call = %s", fake.calls[2])
 	}
 	if _, err := dir.Invite(context.Background(), Invitation{Email: "taken@example.org"}); !errors.Is(err, ErrExists) {
@@ -111,12 +111,12 @@ func TestZitadelInviteCreatesSendsCodeAndGrants(t *testing.T) {
 func TestZitadelWritesTargetTheGrant(t *testing.T) {
 	dir, fake := newDirectory(t)
 	m := Member{ID: "u1", grantID: "g1"}
-	_ = dir.SetRoles(context.Background(), m, []string{"portail", "superadmin"})
+	_ = dir.SetRoles(context.Background(), m, []string{"portal", "superadmin"})
 	_ = dir.SetActive(context.Background(), "u1", false)
 	_ = dir.SetActive(context.Background(), "u1", true)
 	_ = dir.Remove(context.Background(), m)
 	want := []string{
-		`PUT /management/v1/users/u1/grants/g1 {"roleKeys":["portail","superadmin"]}`,
+		`PUT /management/v1/users/u1/grants/g1 {"roleKeys":["portal","superadmin"]}`,
 		"POST /v2/users/u1/deactivate {}",
 		"POST /v2/users/u1/reactivate {}",
 		"DELETE /management/v1/users/u1/grants/g1 ",

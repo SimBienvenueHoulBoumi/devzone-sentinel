@@ -79,7 +79,7 @@ func Load() (Config, error) {
 		ActivityPruneInterval: time.Hour,
 		DeployRegistry:        "harbor.devzone.internal/",
 		DeployNamespaces:      []string{"devzone-apps"},
-		DeployRoles:           []string{"portail"},
+		DeployRoles:           []string{"portal"},
 		DeployDomain:          "devzone.internal",
 		ClusterName:           "devzone",
 	}
