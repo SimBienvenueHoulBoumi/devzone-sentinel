@@ -67,7 +67,7 @@ func (e *clusterEnv) createRegistration(t *testing.T, name string) string {
 	t.Helper()
 	rec := e.do(http.MethodPost, "/api/clusters/registrations", `{"name":"`+name+`","environment":"dev"}`, "superadmin", "")
 	if rec.Code != http.StatusCreated {
-		t.Fatalf("création d'enregistrement : statut %d, corps %s", rec.Code, rec.Body.String())
+		t.Fatalf("create registration: status %d, body %s", rec.Code, rec.Body.String())
 	}
 	return decodeBody(t, rec)["token"].(string)
 }
@@ -77,7 +77,7 @@ func (e *clusterEnv) exchange(t *testing.T, token string) string {
 	t.Helper()
 	rec := e.do(http.MethodPost, "/api/agents/register", `{"token":"`+token+`","kubeVersion":"v1.31.0","nodes":[]}`, "", "")
 	if rec.Code != http.StatusCreated {
-		t.Fatalf("échange : statut %d, corps %s", rec.Code, rec.Body.String())
+		t.Fatalf("exchange: status %d, body %s", rec.Code, rec.Body.String())
 	}
 	return decodeBody(t, rec)["agentToken"].(string)
 }
@@ -87,16 +87,16 @@ func TestRegistrationRequiresSuperadmin(t *testing.T) {
 	for _, role := range []string{"", "portail"} {
 		rec := env.do(http.MethodPost, "/api/clusters/registrations", `{"name":"lab-1","environment":"dev"}`, role, "")
 		if rec.Code != http.StatusForbidden {
-			t.Errorf("rôle %q : statut %d, attendu 403", role, rec.Code)
+			t.Errorf("role %q: status %d, want 403", role, rec.Code)
 		}
 	}
 	rec := env.do(http.MethodGet, "/api/setup", "", "", "")
 	if rec.Code != http.StatusForbidden {
-		t.Errorf("GET /api/setup sans rôle : statut %d, attendu 403", rec.Code)
+		t.Errorf("GET /api/setup without role: status %d, want 403", rec.Code)
 	}
 	rec = env.do(http.MethodGet, "/api/clusters", "", "", "")
 	if rec.Code != http.StatusForbidden {
-		t.Errorf("GET /api/clusters sans rôle : statut %d, attendu 403", rec.Code)
+		t.Errorf("GET /api/clusters without role: status %d, want 403", rec.Code)
 	}
 }
 
@@ -109,22 +109,22 @@ func TestRegistrationReturnsTokenOnceAndCommand(t *testing.T) {
 	out := decodeBody(t, rec)
 	token, _ := out["token"].(string)
 	if token == "" || out["registrationId"] == "" || out["expiresAt"] == "" {
-		t.Fatalf("réponse incomplète : %v", out)
+		t.Fatalf("incomplete answer: %v", out)
 	}
 	want := "devzonectl agent install --platform " + testPlatformURL + " --token " + token + " --allow-bootstrap"
 	if out["command"] != want {
-		t.Fatalf("commande %q, attendu %q", out["command"], want)
+		t.Fatalf("command %q, want %q", out["command"], want)
 	}
 	// Le jeton n'est ni dans la ConfigMap, ni dans les listes suivantes.
 	cm, _ := env.kube.CoreV1().ConfigMaps("devzone").Get(context.Background(), clusters.DefaultConfigMapName, metav1.GetOptions{})
 	for _, v := range cm.Data {
 		if strings.Contains(v, token) {
-			t.Fatal("le jeton en clair est présent dans la ConfigMap")
+			t.Fatal("the plain token is in the ConfigMap")
 		}
 	}
 	list := env.do(http.MethodGet, "/api/clusters", "", "superadmin", "")
 	if strings.Contains(list.Body.String(), token) {
-		t.Fatal("le jeton apparaît dans GET /api/clusters")
+		t.Fatal("the token appears in GET /api/clusters")
 	}
 }
 
@@ -133,7 +133,7 @@ func TestRegistrationUnavailableWithoutPlatform(t *testing.T) {
 	env.h.WithClusters(env.reg, "")
 	rec := env.do(http.MethodPost, "/api/clusters/registrations", `{"name":"lab-1","environment":"dev"}`, "superadmin", "")
 	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("statut %d, attendu 503", rec.Code)
+		t.Fatalf("status %d, want 503", rec.Code)
 	}
 }
 
@@ -141,7 +141,7 @@ func TestRegistrationRejectsBadBody(t *testing.T) {
 	env := newClusterEnv(t)
 	rec := env.do(http.MethodPost, "/api/clusters/registrations", `{"name":"Lab 1","environment":"staging"}`, "superadmin", "")
 	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("statut %d, attendu 400", rec.Code)
+		t.Fatalf("status %d, want 400", rec.Code)
 	}
 }
 
@@ -150,36 +150,36 @@ func TestAgentRegisterSingleUseThenUnauthorized(t *testing.T) {
 	token := env.createRegistration(t, "lab-1")
 	agentToken := env.exchange(t, token)
 	if agentToken == "" {
-		t.Fatal("jeton d'agent vide")
+		t.Fatal("empty agent token")
 	}
 	rec := env.do(http.MethodPost, "/api/agents/register", `{"token":"`+token+`"}`, "", "")
 	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("second usage : statut %d, attendu 401", rec.Code)
+		t.Fatalf("second use: status %d, want 401", rec.Code)
 	}
 	if got := rec.Body.String(); strings.TrimSpace(got) != `{"error":"unauthorized"}` {
-		t.Fatalf("corps du 401 trop bavard : %s", got)
+		t.Fatalf("401 body too verbose: %s", got)
 	}
 }
 
 func TestSetupReflectsConnectedCluster(t *testing.T) {
 	env := newClusterEnv(t)
 	if clusterConnected(t, env, "portail") {
-		t.Fatal("clusterConnected vrai sans aucun cluster")
+		t.Fatal("clusterConnected true without any cluster")
 	}
 	token := env.createRegistration(t, "lab-1")
 	agentToken := env.exchange(t, token)
 	if clusterConnected(t, env, "superadmin") {
-		t.Fatal("clusterConnected vrai avant tout message de vie")
+		t.Fatal("clusterConnected true before any heartbeat")
 	}
 	cl, err := env.reg.Authenticate(context.Background(), agentToken)
 	if err != nil {
-		t.Fatalf("authentification : %v", err)
+		t.Fatalf("authentification: %v", err)
 	}
 	if err := env.reg.Heartbeat(cl, clusters.AgentInfo{}); err != nil {
-		t.Fatalf("message de vie : %v", err)
+		t.Fatalf("heartbeat: %v", err)
 	}
 	if !clusterConnected(t, env, "portail") {
-		t.Fatal("clusterConnected faux après un message de vie")
+		t.Fatal("clusterConnected false after a heartbeat")
 	}
 }
 
@@ -188,11 +188,11 @@ func clusterConnected(t *testing.T, env *clusterEnv, role string) bool {
 	t.Helper()
 	rec := env.do(http.MethodGet, "/api/setup", "", role, "")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /api/setup : statut %d", rec.Code)
+		t.Fatalf("GET /api/setup: statut %d", rec.Code)
 	}
 	v, ok := decodeBody(t, rec)["clusterConnected"].(bool)
 	if !ok {
-		t.Fatalf("clusterConnected absent : %s", rec.Body.String())
+		t.Fatalf("clusterConnected missing: %s", rec.Body.String())
 	}
 	return v
 }
@@ -204,17 +204,17 @@ func TestClustersListsRegisteredForPortal(t *testing.T) {
 
 	rec := env.do(http.MethodGet, "/api/clusters", "", "portail", "")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("portail : statut %d", rec.Code)
+		t.Fatalf("portail: statut %d", rec.Code)
 	}
 	var out []map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out) != 1 {
-		t.Fatalf("liste inattendue : %s (%v)", rec.Body.String(), err)
+		t.Fatalf("liste inattendue: %s (%v)", rec.Body.String(), err)
 	}
 	if out[0]["name"] != "lab-1" || out[0]["status"] != clusters.StatusPending {
-		t.Fatalf("entrée inattendue : %v", out[0])
+		t.Fatalf("unexpected entry: %v", out[0])
 	}
 	if _, present := out[0]["agentToken"]; present || strings.Contains(rec.Body.String(), "tokenHash") {
-		t.Fatal("la liste expose un jeton ou une empreinte")
+		t.Fatal("the list exposes a token or a digest")
 	}
 }
 
@@ -224,14 +224,14 @@ func TestAgentRegisterRateLimited(t *testing.T) {
 	fixed := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
 	env.h.agentLimit = newIPLimiter(agentRatePerMinute, time.Minute, func() time.Time { return fixed })
 	for i := 0; i < agentRatePerMinute; i++ {
-		rec := env.do(http.MethodPost, "/api/agents/register", `{"token":"inconnu"}`, "", "")
+		rec := env.do(http.MethodPost, "/api/agents/register", `{"token":"unknown"}`, "", "")
 		if rec.Code != http.StatusUnauthorized {
-			t.Fatalf("requête %d : statut %d, attendu 401", i+1, rec.Code)
+			t.Fatalf("request %d: status %d, want 401", i+1, rec.Code)
 		}
 	}
-	rec := env.do(http.MethodPost, "/api/agents/register", `{"token":"inconnu"}`, "", "")
+	rec := env.do(http.MethodPost, "/api/agents/register", `{"token":"unknown"}`, "", "")
 	if rec.Code != http.StatusTooManyRequests {
-		t.Fatalf("31e requête : statut %d, attendu 429", rec.Code)
+		t.Fatalf("31st request: status %d, want 429", rec.Code)
 	}
 }
 
@@ -247,21 +247,21 @@ func TestAgentConnectWebSocketHeartbeat(t *testing.T) {
 
 	// Un jeton inconnu est refusé au handshake, sans détail.
 	if _, resp, err := websocket.Dial(ctx, wsURL(srv), &websocket.DialOptions{
-		HTTPHeader: http.Header{"Authorization": {"Bearer inconnu"}},
+		HTTPHeader: http.Header{"Authorization": {"Bearer unknown"}},
 	}); err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("jeton inconnu : erreur %v, réponse %v", err, resp)
+		t.Fatalf("unknown token: error %v, answer %v", err, resp)
 	}
 
 	conn, _, err := websocket.Dial(ctx, wsURL(srv), &websocket.DialOptions{
 		HTTPHeader: http.Header{"Authorization": {"Bearer " + agentToken}},
 	})
 	if err != nil {
-		t.Fatalf("connexion WebSocket : %v", err)
+		t.Fatalf("connexion WebSocket: %v", err)
 	}
 	defer conn.CloseNow()
 	msg := `{"type":"heartbeat","kubeVersion":"v1.31.0","agentVersion":"0.1.0","nodes":[{"name":"n1","ready":true}]}`
 	if err := conn.Write(ctx, websocket.MessageText, []byte(msg)); err != nil {
-		t.Fatalf("envoi du message de vie : %v", err)
+		t.Fatalf("send heartbeat: %v", err)
 	}
 
 	// Le message est traité de façon asynchrone : on attend que le cluster passe à « connecté ».
@@ -271,7 +271,7 @@ func TestAgentConnectWebSocketHeartbeat(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("cluster jamais connecté après le message de vie")
+			t.Fatal("cluster never connected after the heartbeat")
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -291,18 +291,18 @@ func TestAgentConnectRejectsBadMessageType(t *testing.T) {
 		HTTPHeader: http.Header{"Authorization": {"Bearer " + agentToken}},
 	})
 	if err != nil {
-		t.Fatalf("connexion WebSocket : %v", err)
+		t.Fatalf("connexion WebSocket: %v", err)
 	}
 	defer conn.CloseNow()
 	if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"autre"}`)); err != nil {
-		t.Fatalf("envoi : %v", err)
+		t.Fatalf("envoi: %v", err)
 	}
 	// La liaison est fermée par le serveur : une lecture doit échouer.
 	if _, _, err := conn.Read(ctx); err == nil {
-		t.Fatal("liaison ouverte après un message inconnu")
+		t.Fatal("link open after an unknown message")
 	}
 	if clusterConnected(t, env, "portail") {
-		t.Fatal("cluster connecté après un message invalide")
+		t.Fatal("cluster connected after an invalid message")
 	}
 }
 
@@ -323,10 +323,10 @@ func TestTokensAbsentFromAPILogs(t *testing.T) {
 	logs := buf.String()
 	// Garde-fou : la capture doit avoir reçu les traces du parcours, sinon le test ne prouve rien.
 	if !strings.Contains(logs, "agent registered") {
-		t.Fatalf("aucune trace capturée, le test serait vide :\n%s", logs)
+		t.Fatalf("no log captured, the test would be empty:\n%s", logs)
 	}
 	if strings.Contains(logs, token) || strings.Contains(logs, agentToken) {
-		t.Fatalf("un jeton apparaît dans le journal :\n%s", logs)
+		t.Fatalf("a token appears in the log:\n%s", logs)
 	}
 }
 

@@ -26,11 +26,11 @@ func assertKept(t *testing.T, got []Event, want ...string) {
 	t.Helper()
 	g := kinds(got)
 	if len(g) != len(want) {
-		t.Fatalf("gardés = %v, attendu %v", g, want)
+		t.Fatalf("kept = %v, want %v", g, want)
 	}
 	for i := range want {
 		if g[i] != want[i] {
-			t.Fatalf("gardés = %v, attendu %v", g, want)
+			t.Fatalf("kept = %v, want %v", g, want)
 		}
 	}
 }
@@ -90,16 +90,16 @@ func TestBusPrune(t *testing.T) {
 	kept := b.Publish(daysAgo(1, KindInfo, "recent"))
 
 	if n := b.Prune(week); n != 2 {
-		t.Fatalf("Prune = %d, attendu 2", n)
+		t.Fatalf("Prune = %d, want 2", n)
 	}
 	recent := b.Recent(10)
 	if len(recent) != 1 || recent[0].ID != kept.ID {
-		t.Fatalf("Recent = %v, attendu seulement %s", kinds(recent), kept.ID)
+		t.Fatalf("Recent = %v, want only %s", kinds(recent), kept.ID)
 	}
 	// Les identifiants ne changent pas : une reprise depuis le dernier vu ne rejoue rien.
 	replay, _, cancel := b.SubscribeFrom(kept.ID)
 	defer cancel()
 	if len(replay) != 0 {
-		t.Fatalf("replay après %s = %v, attendu vide", kept.ID, kinds(replay))
+		t.Fatalf("replay after %s = %v, want empty", kept.ID, kinds(replay))
 	}
 }

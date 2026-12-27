@@ -38,13 +38,13 @@ func bearer(token string) string {
 func assertJSONError(t *testing.T, rec *httptest.ResponseRecorder, status int, code string) {
 	t.Helper()
 	if rec.Code != status {
-		t.Fatalf("status=%d, veut %d (corps %s)", rec.Code, status, rec.Body.String())
+		t.Fatalf("status=%d, want %d (body %s)", rec.Code, status, rec.Body.String())
 	}
 	if ct := rec.Header().Get("Content-Type"); ct != "application/json; charset=utf-8" {
 		t.Fatalf("content-type=%q", ct)
 	}
 	if got := strings.TrimSpace(rec.Body.String()); got != `{"error":"`+code+`"}` {
-		t.Fatalf("corps=%q, veut {\"error\":%q}", got, code)
+		t.Fatalf("body=%q, want {\"error\":%q}", got, code)
 	}
 }
 
@@ -54,7 +54,7 @@ func TestProbePostRouteDisabledWithoutToken(t *testing.T) {
 	rec := postProbe(h, bearer("n-importe-quoi"), validProbeBody)
 	assertJSONError(t, rec, http.StatusNotFound, "not_found")
 	if n := len(bus.Recent(10)); n != 0 {
-		t.Fatalf("événement enregistré alors que la route est désactivée")
+		t.Fatalf("event recorded although the route is disabled")
 	}
 }
 
@@ -64,24 +64,24 @@ func TestProbePostAuthentication(t *testing.T) {
 		name string
 		auth string
 	}{
-		{name: "en-tête absent", auth: ""},
+		{name: "missing header", auth: ""},
 		{name: "jeton faux", auth: bearer("jeton-faux")},
-		{name: "jeton préfixe du bon", auth: bearer(probeToken[:5])},
-		{name: "jeton plus long", auth: bearer(probeToken + "x")},
-		{name: "mauvais schéma", auth: "Basic " + probeToken},
-		{name: "schéma sans jeton", auth: "Bearer "},
+		{name: "token prefix of the right one", auth: bearer(probeToken[:5])},
+		{name: "longer token", auth: bearer(probeToken + "x")},
+		{name: "wrong scheme", auth: "Basic " + probeToken},
+		{name: "scheme without token", auth: "Bearer "},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := postProbe(h, tt.auth, validProbeBody)
 			assertJSONError(t, rec, http.StatusUnauthorized, "unauthorized")
 			if rec.Header().Get("WWW-Authenticate") == "" {
-				t.Fatalf("WWW-Authenticate absent sur 401")
+				t.Fatalf("WWW-Authenticate missing on 401")
 			}
 		})
 	}
 	if n := len(bus.Recent(10)); n != 0 {
-		t.Fatalf("%d événement(s) enregistré(s) sans authentification", n)
+		t.Fatalf("%d event(s) recorded without authentication", n)
 	}
 }
 
@@ -102,19 +102,19 @@ func TestProbePostStoresEventWithForcedSource(t *testing.T) {
 	body := `{"probe":"nginx","source":"sentinel","kind":"info","severity":"warning","subject":"web","message":"ok"}`
 	rec := postProbe(h, bearer(probeToken), body)
 	if rec.Code != http.StatusCreated {
-		t.Fatalf("status=%d, veut 201 (corps %s)", rec.Code, rec.Body.String())
+		t.Fatalf("status=%d, want 201 (body %s)", rec.Code, rec.Body.String())
 	}
 
 	var stored events.Event
 	if err := json.Unmarshal(rec.Body.Bytes(), &stored); err != nil {
-		t.Fatalf("réponse non JSON: %v", err)
+		t.Fatalf("non-JSON answer: %v", err)
 	}
 	if stored.Source != "probe:nginx" || stored.ID == "" || stored.Kind != events.KindInfo || stored.Subject != "web" {
-		t.Fatalf("événement renvoyé=%+v", stored)
+		t.Fatalf("returned event=%+v", stored)
 	}
 	got := bus.Recent(1)
 	if len(got) != 1 || got[0].ID != stored.ID || got[0].Source != "probe:nginx" {
-		t.Fatalf("bus=%+v, veut l'événement stocké", got)
+		t.Fatalf("bus=%+v, want the stored event", got)
 	}
 }
 
@@ -127,17 +127,17 @@ func TestProbePostValidation(t *testing.T) {
 		body string
 	}{
 		{name: "JSON invalide", body: `{"probe":`},
-		{name: "corps vide", body: ``},
+		{name: "empty body", body: ``},
 		{name: "deux objets JSON", body: validProbeBody + validProbeBody},
-		{name: "nom de sonde vide", body: `{"probe":"","kind":"info","severity":"info","message":"m"}`},
-		{name: "nom de sonde avec majuscules", body: `{"probe":"Nginx","kind":"info","severity":"info","message":"m"}`},
-		{name: "nom de sonde avec espace", body: `{"probe":"my probe","kind":"info","severity":"info","message":"m"}`},
-		{name: "genre inconnu", body: `{"probe":"nginx","kind":"explosion","severity":"info","message":"m"}`},
-		{name: "gravité inconnue", body: `{"probe":"nginx","kind":"info","severity":"fatal","message":"m"}`},
-		{name: "message absent", body: `{"probe":"nginx","kind":"info","severity":"info"}`},
+		{name: "empty probe name", body: `{"probe":"","kind":"info","severity":"info","message":"m"}`},
+		{name: "probe name with uppercase", body: `{"probe":"Nginx","kind":"info","severity":"info","message":"m"}`},
+		{name: "probe name with space", body: `{"probe":"my probe","kind":"info","severity":"info","message":"m"}`},
+		{name: "unknown kind", body: `{"probe":"nginx","kind":"explosion","severity":"info","message":"m"}`},
+		{name: "unknown severity", body: `{"probe":"nginx","kind":"info","severity":"fatal","message":"m"}`},
+		{name: "missing message", body: `{"probe":"nginx","kind":"info","severity":"info"}`},
 		{name: "sujet trop long", body: `{"probe":"nginx","kind":"info","severity":"info","subject":"` + long200 + `","message":"m"}`},
 		{name: "message trop long", body: `{"probe":"nginx","kind":"info","severity":"info","message":"` + long1024 + `"}`},
-		{name: "champ de mauvais type", body: `{"probe":42,"kind":"info","severity":"info","message":"m"}`},
+		{name: "field of the wrong type", body: `{"probe":42,"kind":"info","severity":"info","message":"m"}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -146,7 +146,7 @@ func TestProbePostValidation(t *testing.T) {
 		})
 	}
 	if n := len(bus.Recent(100)); n != 0 {
-		t.Fatalf("%d événement(s) invalide(s) enregistré(s)", n)
+		t.Fatalf("%d invalid event(s) recorded", n)
 	}
 }
 
@@ -157,7 +157,7 @@ func TestProbePostRejectsOversizedBody(t *testing.T) {
 	rec := postProbe(h, bearer(probeToken), big)
 	assertJSONError(t, rec, http.StatusRequestEntityTooLarge, "payload_too_large")
 	if n := len(bus.Recent(10)); n != 0 {
-		t.Fatalf("corps trop gros enregistré")
+		t.Fatalf("too large body recorded")
 	}
 }
 
@@ -170,10 +170,10 @@ func TestProbePostAcceptsBodyAtLimit(t *testing.T) {
 	pad := probeBodyLimit - len(base) - len(tail)
 	body := base + strings.Repeat("a", pad) + tail
 	if len(body) != probeBodyLimit {
-		t.Fatalf("taille du corps de test=%d", len(body))
+		t.Fatalf("test body size=%d", len(body))
 	}
 	if rec := postProbe(h, bearer(probeToken), body); rec.Code != http.StatusCreated {
-		t.Fatalf("status=%d, veut 201 pour un corps exactement à la limite", rec.Code)
+		t.Fatalf("status=%d, want 201 for a body exactly at the limit", rec.Code)
 	}
 }
 
@@ -185,7 +185,7 @@ func TestProbePostRateLimit(t *testing.T) {
 	// Une rafale de 60 requêtes passe ; la 61e est refusée.
 	for i := 1; i <= probeRatePerMinute; i++ {
 		if rec := postProbe(h, bearer(probeToken), validProbeBody); rec.Code != http.StatusCreated {
-			t.Fatalf("requête %d: status=%d, veut 201", i, rec.Code)
+			t.Fatalf("request %d: status=%d, want 201", i, rec.Code)
 		}
 	}
 	assertJSONError(t, postProbe(h, bearer(probeToken), validProbeBody), http.StatusTooManyRequests, "rate_limited")
@@ -193,7 +193,7 @@ func TestProbePostRateLimit(t *testing.T) {
 	// Une seconde plus tard, un jeton est rechargé : une requête passe à nouveau.
 	clock.Advance(time.Second)
 	if rec := postProbe(h, bearer(probeToken), validProbeBody); rec.Code != http.StatusCreated {
-		t.Fatalf("après 1 s: status=%d, veut 201", rec.Code)
+		t.Fatalf("after 1 s: status=%d, want 201", rec.Code)
 	}
 	assertJSONError(t, postProbe(h, bearer(probeToken), validProbeBody), http.StatusTooManyRequests, "rate_limited")
 }
@@ -205,10 +205,10 @@ func TestProbePostUnauthenticatedDoesNotConsumeQuota(t *testing.T) {
 
 	// Les requêtes sans jeton sont refusées avant le débit : elles ne doivent pas épuiser le quota de la sonde.
 	for i := 0; i < 5; i++ {
-		postProbe(h, bearer("mauvais"), validProbeBody)
+		postProbe(h, bearer("wrong"), validProbeBody)
 	}
 	if rec := postProbe(h, bearer(probeToken), validProbeBody); rec.Code != http.StatusCreated {
-		t.Fatalf("status=%d, veut 201 : le quota ne doit compter que les requêtes authentifiées", rec.Code)
+		t.Fatalf("status=%d, want 201: the quota must only count authenticated requests", rec.Code)
 	}
 }
 
@@ -217,20 +217,20 @@ func TestTokenBucketRefillsOverTime(t *testing.T) {
 	b := newTokenBucket(3, time.Minute, clock.Now)
 	for i := 0; i < 3; i++ {
 		if !b.allow() {
-			t.Fatalf("jeton %d refusé, veut 3 jetons au départ", i+1)
+			t.Fatalf("token %d refused, want 3 tokens at start", i+1)
 		}
 	}
 	if b.allow() {
-		t.Fatalf("quatrième requête acceptée sans recharge")
+		t.Fatalf("fourth request accepted without refill")
 	}
 	// Une recharge complète (minute) ne dépasse jamais la capacité.
 	clock.Advance(10 * time.Minute)
 	for i := 0; i < 3; i++ {
 		if !b.allow() {
-			t.Fatalf("après recharge, jeton %d refusé", i+1)
+			t.Fatalf("after refill, token %d refused", i+1)
 		}
 	}
 	if b.allow() {
-		t.Fatalf("la recharge a dépassé la capacité")
+		t.Fatalf("the refill went over the capacity")
 	}
 }

@@ -102,7 +102,7 @@ func decodeBody(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 	t.Helper()
 	var out map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-		t.Fatalf("corps JSON invalide %q : %v", rec.Body.String(), err)
+		t.Fatalf("corps JSON invalide %q: %v", rec.Body.String(), err)
 	}
 	return out
 }
@@ -119,11 +119,11 @@ func TestDeployRoutesRequireSuperadmin(t *testing.T) {
 	for _, c := range cases {
 		rec := env.do(c.method, c.path, c.body, "portail", "")
 		if rec.Code != http.StatusForbidden {
-			t.Errorf("%s %s sans superadmin : %d, attendu 403", c.method, c.path, rec.Code)
+			t.Errorf("%s %s without superadmin: %d, want 403", c.method, c.path, rec.Code)
 		}
 	}
 	if len(env.git.puts)+len(env.git.deletes) != 0 {
-		t.Error("aucune écriture ne doit partir sans superadmin")
+		t.Error("no write must happen without superadmin")
 	}
 }
 
@@ -133,24 +133,24 @@ func TestDeployCreateReturns201(t *testing.T) {
 
 	rec := env.do(http.MethodPost, "/api/deployments", validDeployBody, "superadmin", "alice")
 	if rec.Code != http.StatusCreated {
-		t.Fatalf("statut = %d, attendu 201 ; corps %s", rec.Code, rec.Body.String())
+		t.Fatalf("status = %d, want 201; body %s", rec.Code, rec.Body.String())
 	}
 	body := decodeBody(t, rec)
 	if body["host"] != "shop-api.devzone.internal" {
 		t.Errorf("host = %v", body["host"])
 	}
 	if len(git.puts) != 1 || git.puts[0] != "apps/devzone-apps/shop-api/values.yaml" {
-		t.Fatalf("chemin écrit inattendu : %v", git.puts)
+		t.Fatalf("unexpected written path: %v", git.puts)
 	}
 	if git.messages[0] != "deploy(devzone-apps/shop-api): harbor.devzone.internal/shop/api:1.2.3" {
-		t.Errorf("message de commit = %q", git.messages[0])
+		t.Errorf("commit message = %q", git.messages[0])
 	}
 	if git.authors[0] != "alice" {
-		t.Errorf("auteur = %q, attendu alice", git.authors[0])
+		t.Errorf("actor = %q, want alice", git.authors[0])
 	}
 	recent := env.bus.Recent(1)
 	if len(recent) != 1 || recent[0].Source != events.SourceConsole || recent[0].Kind != events.KindDeployment {
-		t.Fatalf("événement attendu console/deployment, reçu %+v", recent)
+		t.Fatalf("console/deployment event expected, got %+v", recent)
 	}
 }
 
@@ -160,10 +160,10 @@ func TestDeployUpdateReturns200AndDefaultAuthor(t *testing.T) {
 
 	rec := env.do(http.MethodPost, "/api/deployments", validDeployBody, "superadmin", "")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("statut = %d, attendu 200", rec.Code)
+		t.Fatalf("status = %d, want 200", rec.Code)
 	}
 	if git.authors[0] != "console" {
-		t.Errorf("auteur par défaut = %q, attendu console", git.authors[0])
+		t.Errorf("default actor = %q, want console", git.authors[0])
 	}
 }
 
@@ -175,18 +175,18 @@ func TestDeployValidationReturns422WithoutWrite(t *testing.T) {
 
 	rec := env.do(http.MethodPost, "/api/deployments", body, "superadmin", "alice")
 	if rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("statut = %d, attendu 422", rec.Code)
+		t.Fatalf("status = %d, want 422", rec.Code)
 	}
 	out := decodeBody(t, rec)
 	if out["error"] != "validation" {
-		t.Errorf("error = %v, attendu validation", out["error"])
+		t.Errorf("error = %v, want validation", out["error"])
 	}
 	fields, ok := out["fields"].([]any)
 	if !ok || len(fields) != 2 {
-		t.Fatalf("fields = %v, attendu 2 entrées", out["fields"])
+		t.Fatalf("fields = %v, want 2 entries", out["fields"])
 	}
 	if len(git.puts) != 0 {
-		t.Error("une demande invalide ne doit rien écrire")
+		t.Error("an invalid request must write nothing")
 	}
 }
 
@@ -194,7 +194,7 @@ func TestDeployBadJSONReturns400(t *testing.T) {
 	env := newDeployEnv(&fakeDeployGit{}, fakeDeployApps{}, fakeDeployCluster{})
 	rec := env.do(http.MethodPost, "/api/deployments", `{"namespace":`, "superadmin", "")
 	if rec.Code != http.StatusBadRequest {
-		t.Errorf("statut = %d, attendu 400", rec.Code)
+		t.Errorf("status = %d, want 400", rec.Code)
 	}
 }
 
@@ -204,10 +204,10 @@ func TestDeployWithoutTokenReturns503(t *testing.T) {
 
 	rec := env.do(http.MethodPost, "/api/deployments", validDeployBody, "superadmin", "alice")
 	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("statut = %d, attendu 503", rec.Code)
+		t.Fatalf("status = %d, want 503", rec.Code)
 	}
 	if len(env.bus.Recent(10)) != 0 {
-		t.Error("aucun événement ne doit être publié sans écriture")
+		t.Error("no event must be published without a write")
 	}
 }
 
@@ -217,10 +217,10 @@ func TestDeployGitLabErrorReturns502Generic(t *testing.T) {
 
 	rec := env.do(http.MethodPost, "/api/deployments", validDeployBody, "superadmin", "alice")
 	if rec.Code != http.StatusBadGateway {
-		t.Fatalf("statut = %d, attendu 502", rec.Code)
+		t.Fatalf("status = %d, want 502", rec.Code)
 	}
 	if strings.Contains(rec.Body.String(), "GitLab") {
-		t.Errorf("le corps ne doit pas exposer le détail interne : %s", rec.Body.String())
+		t.Errorf("the body must not expose the internal detail: %s", rec.Body.String())
 	}
 }
 
@@ -230,12 +230,12 @@ func TestDeployRateLimitReturns429(t *testing.T) {
 
 	for i := 0; i < deployRatePerMinute; i++ {
 		if rec := env.do(http.MethodPost, "/api/deployments", validDeployBody, "superadmin", "alice"); rec.Code != http.StatusCreated {
-			t.Fatalf("écriture %d : statut %d", i+1, rec.Code)
+			t.Fatalf("write %d: status %d", i+1, rec.Code)
 		}
 	}
 	rec := env.do(http.MethodPost, "/api/deployments", validDeployBody, "superadmin", "alice")
 	if rec.Code != http.StatusTooManyRequests {
-		t.Errorf("statut = %d, attendu 429", rec.Code)
+		t.Errorf("status = %d, want 429", rec.Code)
 	}
 }
 
@@ -245,13 +245,13 @@ func TestDeleteDeploymentReturns202(t *testing.T) {
 
 	rec := env.do(http.MethodDelete, "/api/deployments/devzone-apps/shop-api", "", "superadmin", "bob")
 	if rec.Code != http.StatusAccepted {
-		t.Fatalf("statut = %d, attendu 202", rec.Code)
+		t.Fatalf("status = %d, want 202", rec.Code)
 	}
 	if len(git.deletes) != 1 || git.deletes[0] != "apps/devzone-apps/shop-api/values.yaml" {
-		t.Fatalf("suppression inattendue : %v", git.deletes)
+		t.Fatalf("suppression inattendue: %v", git.deletes)
 	}
 	if git.messages[0] != "undeploy(devzone-apps/shop-api)" || git.authors[0] != "bob" {
-		t.Errorf("commit inattendu : %q par %q", git.messages[0], git.authors[0])
+		t.Errorf("unexpected commit: %q by %q", git.messages[0], git.authors[0])
 	}
 }
 
@@ -259,7 +259,7 @@ func TestDeleteDeploymentMissingReturns404(t *testing.T) {
 	env := newDeployEnv(&fakeDeployGit{err: deploy.ErrNotFound}, fakeDeployApps{}, fakeDeployCluster{})
 	rec := env.do(http.MethodDelete, "/api/deployments/devzone-apps/absent", "", "superadmin", "")
 	if rec.Code != http.StatusNotFound {
-		t.Errorf("statut = %d, attendu 404", rec.Code)
+		t.Errorf("status = %d, want 404", rec.Code)
 	}
 }
 
@@ -268,23 +268,23 @@ func TestDeleteDeploymentRejectsForeignNamespace(t *testing.T) {
 	env := newDeployEnv(git, fakeDeployApps{}, fakeDeployCluster{})
 	rec := env.do(http.MethodDelete, "/api/deployments/kube-system/shop-api", "", "superadmin", "")
 	if rec.Code != http.StatusUnprocessableEntity {
-		t.Errorf("statut = %d, attendu 422", rec.Code)
+		t.Errorf("status = %d, want 422", rec.Code)
 	}
 	if len(git.deletes) != 0 {
-		t.Error("aucune suppression hors namespace autorisé")
+		t.Error("no deletion outside an allowed namespace")
 	}
 }
 
 func TestDeploymentsMethodsAndPaths(t *testing.T) {
 	env := newDeployEnv(&fakeDeployGit{}, fakeDeployApps{}, fakeDeployCluster{})
 	if rec := env.do(http.MethodPut, "/api/deployments", "", "superadmin", ""); rec.Code != http.StatusMethodNotAllowed {
-		t.Errorf("PUT /api/deployments : %d, attendu 405", rec.Code)
+		t.Errorf("PUT /api/deployments: %d, want 405", rec.Code)
 	}
 	if rec := env.do(http.MethodGet, "/api/deployments/devzone-apps/shop-api", "", "superadmin", ""); rec.Code != http.StatusMethodNotAllowed {
-		t.Errorf("GET sur un élément : %d, attendu 405", rec.Code)
+		t.Errorf("GET on an item: %d, want 405", rec.Code)
 	}
 	if rec := env.do(http.MethodDelete, "/api/deployments/devzone-apps", "", "superadmin", ""); rec.Code != http.StatusNotFound {
-		t.Errorf("DELETE sans nom : %d, attendu 404", rec.Code)
+		t.Errorf("DELETE without name: %d, want 404", rec.Code)
 	}
 }
 
@@ -298,7 +298,7 @@ func TestListDeployments(t *testing.T) {
 	}
 	var out []deploy.Application
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out) != 1 || out[0].Name != "shop-api" {
-		t.Fatalf("liste inattendue : %s (%v)", rec.Body.String(), err)
+		t.Fatalf("liste inattendue: %s (%v)", rec.Body.String(), err)
 	}
 }
 
@@ -306,7 +306,7 @@ func TestListDeploymentsEmptyIsArray(t *testing.T) {
 	env := newDeployEnv(&fakeDeployGit{}, fakeDeployApps{}, fakeDeployCluster{})
 	rec := env.do(http.MethodGet, "/api/deployments", "", "superadmin", "")
 	if strings.TrimSpace(rec.Body.String()) != "[]" {
-		t.Errorf("corps = %q, attendu []", rec.Body.String())
+		t.Errorf("body = %q, want []", rec.Body.String())
 	}
 }
 
@@ -314,7 +314,7 @@ func TestListDeploymentsArgoErrorReturns503(t *testing.T) {
 	env := newDeployEnv(&fakeDeployGit{}, fakeDeployApps{err: errors.New("argo injoignable")}, fakeDeployCluster{})
 	rec := env.do(http.MethodGet, "/api/deployments", "", "superadmin", "")
 	if rec.Code != http.StatusServiceUnavailable {
-		t.Errorf("statut = %d, attendu 503", rec.Code)
+		t.Errorf("status = %d, want 503", rec.Code)
 	}
 }
 
@@ -326,7 +326,7 @@ func TestClustersReturnsList(t *testing.T) {
 	}
 	var out []deploy.ClusterInfo
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || len(out) != 1 || out[0].Name != "devzone" {
-		t.Fatalf("liste de clusters inattendue : %s (%v)", rec.Body.String(), err)
+		t.Fatalf("unexpected cluster list: %s (%v)", rec.Body.String(), err)
 	}
 }
 
@@ -334,7 +334,7 @@ func TestClustersErrorReturns503(t *testing.T) {
 	env := newDeployEnv(&fakeDeployGit{}, fakeDeployApps{}, fakeDeployCluster{err: errors.New("api injoignable")})
 	rec := env.do(http.MethodGet, "/api/clusters", "", "superadmin", "")
 	if rec.Code != http.StatusServiceUnavailable {
-		t.Errorf("statut = %d, attendu 503", rec.Code)
+		t.Errorf("status = %d, want 503", rec.Code)
 	}
 }
 
@@ -353,6 +353,6 @@ func TestDeployRoutesUnavailableWithoutGit(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {
-		t.Errorf("statut = %d, attendu 503 sans dépendances", rec.Code)
+		t.Errorf("status = %d, want 503 without dependencies", rec.Code)
 	}
 }

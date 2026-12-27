@@ -47,7 +47,7 @@ func TestIngressLinkSource(t *testing.T) {
 		want    []Link
 	}{
 		{
-			name: "retenue avec href https",
+			name: "kept with https href",
 			ingress: []*netv1.Ingress{newIngress("app", map[string]string{
 				"gethomepage.dev/enabled":     "true",
 				"gethomepage.dev/name":        "My App",
@@ -58,7 +58,7 @@ func TestIngressLinkSource(t *testing.T) {
 			want: []Link{{Namespace: "ns", Name: "My App", Description: "Desc", Group: "Tools", URL: "https://app.example.com/x"}},
 		},
 		{
-			name: "repli sur le host en racine si href absent",
+			name: "fallback to the root host when href is missing",
 			ingress: []*netv1.Ingress{newIngress("app", map[string]string{
 				"gethomepage.dev/enabled": "true",
 				"gethomepage.dev/name":    "App",
@@ -66,7 +66,7 @@ func TestIngressLinkSource(t *testing.T) {
 			want: []Link{{Namespace: "ns", Name: "App", URL: "https://app.example.com/"}},
 		},
 		{
-			name: "enabled absent ignoree",
+			name: "missing enabled ignored (2)",
 			ingress: []*netv1.Ingress{newIngress("app", map[string]string{
 				"gethomepage.dev/name": "App",
 			}, "app.example.com")},
@@ -81,14 +81,14 @@ func TestIngressLinkSource(t *testing.T) {
 			want: []Link{},
 		},
 		{
-			name: "name vide ignoree",
+			name: "empty name ignored",
 			ingress: []*netv1.Ingress{newIngress("app", map[string]string{
 				"gethomepage.dev/enabled": "true",
 			}, "app.example.com")},
 			want: []Link{},
 		},
 		{
-			name: "href http repli sur le host",
+			name: "http href falls back to the host",
 			ingress: []*netv1.Ingress{newIngress("app", map[string]string{
 				"gethomepage.dev/enabled": "true",
 				"gethomepage.dev/name":    "App",
@@ -97,7 +97,7 @@ func TestIngressLinkSource(t *testing.T) {
 			want: []Link{{Namespace: "ns", Name: "App", URL: "https://app.example.com/"}},
 		},
 		{
-			name: "ni host ni href ignoree",
+			name: "neither host nor href ignored",
 			ingress: []*netv1.Ingress{newIngress("app", map[string]string{
 				"gethomepage.dev/enabled": "true",
 				"gethomepage.dev/name":    "App",
@@ -105,7 +105,7 @@ func TestIngressLinkSource(t *testing.T) {
 			want: []Link{},
 		},
 		{
-			name: "tri par groupe puis nom",
+			name: "sorted by group then name",
 			ingress: []*netv1.Ingress{
 				newIngress("b", map[string]string{
 					"gethomepage.dev/enabled": "true",

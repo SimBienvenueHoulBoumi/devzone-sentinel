@@ -38,7 +38,7 @@ func TestLoadSaturationAndEventsFromEnv(t *testing.T) {
 		t.Errorf("SaturationSamples = %d, want 5", cfg.SaturationSamples)
 	}
 	if cfg.EventsToken != "s3cret-token" {
-		t.Errorf("EventsToken non chargé depuis l'environnement")
+		t.Errorf("EventsToken not loaded from the environment")
 	}
 }
 

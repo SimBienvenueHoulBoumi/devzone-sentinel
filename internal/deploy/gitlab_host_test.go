@@ -37,13 +37,13 @@ func TestTokenFileNotSentToOtherHost(t *testing.T) {
 	})
 
 	if _, err := client.PutFile(context.Background(), testPath, []byte("x"), "m", "a"); !errors.Is(err, ErrTokenMismatch) {
-		t.Fatalf("PutFile : err = %v, attendu ErrTokenMismatch", err)
+		t.Fatalf("PutFile: err = %v, want ErrTokenMismatch", err)
 	}
 	if err := client.ProbeBranch(context.Background()); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("ProbeBranch : err = %v, attendu une erreur ErrUnavailable", err)
+		t.Fatalf("ProbeBranch: err = %v, want an ErrUnavailable error", err)
 	}
 	if appelsBase.Load() != 0 || appelsAutre.Load() != 0 {
-		t.Fatalf("requêtes envoyées : base=%d autre=%d, attendu 0", appelsBase.Load(), appelsAutre.Load())
+		t.Fatalf("requests sent: base=%d other=%d, want 0", appelsBase.Load(), appelsAutre.Load())
 	}
 }
 
@@ -57,10 +57,10 @@ func TestTokenFileUsedForGitLabURLHost(t *testing.T) {
 		return Connection{BaseURL: srv.URL, Project: testProject, Branch: "main"}
 	})
 	if _, err := client.PutFile(context.Background(), testPath, []byte("image: x\n"), "m", "a"); err != nil {
-		t.Fatalf("PutFile : %v", err)
+		t.Fatalf("PutFile: %v", err)
 	}
 	if len(fake.commits) != 1 {
-		t.Fatalf("commits = %d, attendu 1", len(fake.commits))
+		t.Fatalf("commits = %d, want 1", len(fake.commits))
 	}
 }
 
@@ -76,13 +76,13 @@ func TestStoredTokenNotSentToOtherHost(t *testing.T) {
 		return Connection{BaseURL: autre.URL, Project: testProject, Branch: "main", Token: testToken, TokenHost: HostOf(base.URL)}
 	})
 	if err := client.ProbeBranch(context.Background()); !errors.Is(err, ErrTokenMismatch) {
-		t.Fatalf("err = %v, attendu ErrTokenMismatch", err)
+		t.Fatalf("err = %v, want ErrTokenMismatch", err)
 	}
 	if _, err := client.TokenExpiry(context.Background()); !errors.Is(err, ErrTokenMismatch) {
-		t.Fatalf("TokenExpiry : err = %v, attendu ErrTokenMismatch", err)
+		t.Fatalf("TokenExpiry: err = %v, want ErrTokenMismatch", err)
 	}
 	if appels.Load() != 0 {
-		t.Fatalf("%d requête(s) envoyée(s), attendu 0", appels.Load())
+		t.Fatalf("%d request(s) sent, want 0", appels.Load())
 	}
 }
 
@@ -96,10 +96,10 @@ func TestStoredTokenWithoutHostIsRefused(t *testing.T) {
 		return Connection{BaseURL: srv.URL, Project: testProject, Branch: "main", Token: testToken}
 	})
 	if err := client.ProbeBranch(context.Background()); !errors.Is(err, ErrTokenMismatch) {
-		t.Fatalf("err = %v, attendu ErrTokenMismatch", err)
+		t.Fatalf("err = %v, want ErrTokenMismatch", err)
 	}
 	if appels.Load() != 0 {
-		t.Fatal("requête envoyée avec un jeton sans hôte enregistré")
+		t.Fatal("request sent with a token without recorded host")
 	}
 }
 
@@ -113,10 +113,10 @@ func TestStoredTokenUsedForSameHost(t *testing.T) {
 		return Connection{BaseURL: srv.URL, Project: testProject, Branch: "main", Token: testToken, TokenHost: HostOf(srv.URL)}
 	})
 	if _, err := client.PutFile(context.Background(), testPath, []byte("image: x\n"), "m", "a"); err != nil {
-		t.Fatalf("PutFile : %v", err)
+		t.Fatalf("PutFile: %v", err)
 	}
 	if fake.badToken || len(fake.commits) != 1 {
-		t.Fatalf("jeton refusé ou commit absent : badToken=%v commits=%d", fake.badToken, len(fake.commits))
+		t.Fatalf("token refused or commit missing: badToken=%v commits=%d", fake.badToken, len(fake.commits))
 	}
 }
 
@@ -132,10 +132,10 @@ func TestGitLabDoesNotFollowRedirect(t *testing.T) {
 
 	_, err := newTestGitLab(t, srv).PutFile(context.Background(), testPath, []byte("x"), "m", "a")
 	if !errors.Is(err, ErrGitLab) {
-		t.Fatalf("err = %v, attendu ErrGitLab", err)
+		t.Fatalf("err = %v, want ErrGitLab", err)
 	}
 	if cible.Load() != 0 {
-		t.Fatal("la redirection a été suivie")
+		t.Fatal("the redirect was followed")
 	}
 }
 
@@ -145,6 +145,6 @@ func TestHostOf(t *testing.T) {
 		t.Fatalf("HostOf = %q", got)
 	}
 	if got := HostOf("%%%"); got != "" {
-		t.Fatalf("HostOf(illisible) = %q", got)
+		t.Fatalf("HostOf(unreadable) = %q", got)
 	}
 }

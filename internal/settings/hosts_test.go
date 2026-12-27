@@ -43,24 +43,24 @@ func TestChangeHostClearsToken(t *testing.T) {
 	}
 	sec, _ := f.client.CoreV1().Secrets(testNS).Get(ctx, SecretName, metav1.GetOptions{})
 	if len(sec.Data[TokenKey]) != 0 {
-		t.Fatal("le jeton subsiste dans le Secret après changement d'hôte")
+		t.Fatal("the token remains in the Secret after a host change")
 	}
 	if _, ok := sec.Data[TokenHostKey]; ok {
-		t.Fatal("l'hôte d'enregistrement subsiste dans le Secret")
+		t.Fatal("the token host remains in the Secret")
 	}
 	if f.store.Token() != "" || f.store.Snapshot().TokenPresent {
-		t.Fatal("le jeton subsiste dans le magasin")
+		t.Fatal("the token remains in the store")
 	}
 	if view := f.svc.View(); view.Secrets.GitLabToken.Present {
-		t.Fatalf("vue : present = true après effacement")
+		t.Fatalf("view: present = true after clearing")
 	}
 	evs := f.bus.all()
 	last := evs[len(evs)-1]
 	if last.Kind != events.KindSettings || !strings.Contains(last.Message, "GitLab token cleared") {
-		t.Fatalf("événement d'effacement absent : %+v", last)
+		t.Fatalf("clearing event missing: %+v", last)
 	}
 	if strings.Contains(f.logs.String(), testToken) || strings.Contains(last.Message, testToken) {
-		t.Fatal("le jeton apparaît dans les journaux ou les événements")
+		t.Fatal("the token appears in the logs or the events")
 	}
 }
 
@@ -79,14 +79,14 @@ func TestSameHostKeepsToken(t *testing.T) {
 		t.Fatalf("Update = %v, %v", fields, err)
 	}
 	if f.store.Token() != testToken {
-		t.Fatal("le jeton a été effacé alors que l'hôte ne change pas")
+		t.Fatal("the token was cleared although the host did not change")
 	}
 	if !f.svc.View().Secrets.GitLabToken.Present {
-		t.Fatal("présence du jeton perdue")
+		t.Fatal("token presence lost")
 	}
 	for _, e := range f.bus.all() {
 		if strings.Contains(e.Message, "cleared") {
-			t.Fatalf("événement d'effacement inattendu : %q", e.Message)
+			t.Fatalf("unexpected clearing event: %q", e.Message)
 		}
 	}
 }
@@ -100,7 +100,7 @@ func TestUpdateRefusesHostOutsideList(t *testing.T) {
 		KeyRegistryURL: "https://autre.exemple.net",
 	})
 	if err != nil {
-		t.Fatalf("erreur inattendue : %v", err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 	if len(fields) != 2 || fields[0].Field != KeyGitOpsURL || fields[1].Field != KeyRegistryURL {
 		t.Fatalf("champs = %+v", fields)
@@ -112,7 +112,7 @@ func TestUpdateRefusesHostOutsideList(t *testing.T) {
 	}
 	cm, _ := f.client.CoreV1().ConfigMaps(testNS).Get(ctx, ConfigMapName, metav1.GetOptions{})
 	if cm.Data[KeyGitOpsURL] != "https://gitlab.devzone.internal" {
-		t.Fatal("la ConfigMap a été modifiée malgré un hôte refusé")
+		t.Fatal("the ConfigMap changed although the host was refused")
 	}
 }
 
@@ -120,11 +120,11 @@ func TestUpdateRefusesHostOutsideList(t *testing.T) {
 func TestEmptyAllowedListUsesInitialHostsOnly(t *testing.T) {
 	f := newFixture(t)
 	if len(f.svc.allowed) != 2 || !f.svc.allowed["gitlab.devzone.internal"] || !f.svc.allowed["harbor.devzone.internal"] {
-		t.Fatalf("hôtes admis = %v, attendu les hôtes initiaux seulement", f.svc.allowed)
+		t.Fatalf("allowed hosts = %v, want the initial hosts only", f.svc.allowed)
 	}
 	fields, err := f.svc.Update(context.Background(), "alice", map[string]string{KeyRegistryURL: "https://harbor.devzone.internal"})
 	if err != nil || len(fields) > 0 {
-		t.Fatalf("hôte initial refusé : %v, %v", fields, err)
+		t.Fatalf("initial host refused: %v, %v", fields, err)
 	}
 }
 
@@ -135,10 +135,10 @@ func TestExplicitAllowedListReplacesInitialHosts(t *testing.T) {
 	svc := NewService(client, nil, Options{Namespace: testNS, AllowedHosts: []string{"GitLab.devzone.internal", " "}}, store, nil, nil, nil)
 	fields := svc.checkAllowedHosts(map[string]string{KeyRegistryURL: "https://harbor.devzone.internal"})
 	if len(fields) != 1 || fields[0].Message != "Host not allowed" {
-		t.Fatalf("harbor admis alors qu'absent de la liste : %+v", fields)
+		t.Fatalf("harbor allowed although absent from the list: %+v", fields)
 	}
 	if fields := svc.checkAllowedHosts(map[string]string{KeyGitOpsURL: "https://gitlab.devzone.internal"}); len(fields) != 0 {
-		t.Fatalf("gitlab refusé malgré la liste : %+v", fields)
+		t.Fatalf("gitlab refused despite the list: %+v", fields)
 	}
 }
 
@@ -158,10 +158,10 @@ func TestRegistryRedirectNotFollowed(t *testing.T) {
 	f := newFixture(t)
 	res := f.svc.checkRegistry(context.Background(), harbor.URL)
 	if res.OK || res.Message != "Service unreachable." {
-		t.Fatalf("registre = %+v, attendu un échec", res)
+		t.Fatalf("registry = %+v, want a failure", res)
 	}
 	if n := cible.Load(); n != 0 {
-		t.Fatalf("la redirection a été suivie (%d appel(s))", n)
+		t.Fatalf("the redirect was followed (%d call(s))", n)
 	}
 }
 
@@ -191,19 +191,19 @@ func TestStatusNoRequestWhenTokenHostDiffers(t *testing.T) {
 		t.Fatalf("gitops = %+v", st.GitOps)
 	}
 	if n := appels.Load(); n != 0 {
-		t.Fatalf("%d requête(s) envoyée(s) vers un hôte différent de celui du jeton", n)
+		t.Fatalf("%d request(s) sent to a host other than the token host", n)
 	}
 
 	// Témoin : même hôte, le contrôle interroge bien GitLab.
 	f.store.SetToken(testToken, deploy.HostOf(gitlab.URL))
 	if st := f.svc.Status(context.Background()); !st.GitOps.OK {
-		t.Fatalf("témoin en échec : %+v", st.GitOps)
+		t.Fatalf("control check failed: %+v", st.GitOps)
 	}
 	if appels.Load() == 0 {
-		t.Fatal("le témoin n'a envoyé aucune requête")
+		t.Fatal("the control check sent no request")
 	}
 	if strings.Contains(f.logs.String(), testToken) {
-		t.Fatal("le jeton apparaît dans les journaux")
+		t.Fatal("the token appears in the logs")
 	}
 }
 
@@ -223,11 +223,11 @@ func TestTokenAbsentFromViewsAndLogsAfterHostChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(raw), testToken) || strings.Contains(f.logs.String(), testToken) {
-		t.Fatal("le jeton apparaît dans une vue ou un journal")
+		t.Fatal("the token appears in a view or a log")
 	}
 	for _, e := range f.bus.all() {
 		if strings.Contains(e.Message, testToken) || strings.Contains(e.Subject, testToken) {
-			t.Fatal("le jeton apparaît dans un événement")
+			t.Fatal("the token appears in an event")
 		}
 	}
 }
@@ -239,6 +239,6 @@ func TestParseHosts(t *testing.T) {
 		t.Fatalf("ParseHosts = %v", got)
 	}
 	if len(ParseHosts("")) != 0 {
-		t.Fatal("liste vide attendue")
+		t.Fatal("empty list expected")
 	}
 }

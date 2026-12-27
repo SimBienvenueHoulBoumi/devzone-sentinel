@@ -52,9 +52,9 @@ func TestMetricsAccessMatrix(t *testing.T) {
 	}{
 		{name: "superadmin", groups: "superadmin", want: 200},
 		{name: "superadmin parmi d'autres", groups: "portail, superadmin", want: 200},
-		{name: "portail seul", groups: "portail", want: 403},
+		{name: "portal only", groups: "portail", want: 403},
 		{name: "autre groupe", groups: "other", want: 403},
-		{name: "aucun groupe", groups: "", want: 403},
+		{name: "no group", groups: "", want: 403},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -65,7 +65,7 @@ func TestMetricsAccessMatrix(t *testing.T) {
 			if tt.want == http.StatusForbidden {
 				var body map[string]string
 				if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body["error"] != "forbidden" {
-					t.Fatalf("corps 403 = %q, veut {\"error\":\"forbidden\"}", rec.Body.String())
+					t.Fatalf("403 body = %q, want {\"error\":\"forbidden\"}", rec.Body.String())
 				}
 			}
 		})
@@ -100,7 +100,7 @@ func TestMetricsInvalidParams(t *testing.T) {
 				t.Fatalf("content-type=%q", ct)
 			}
 			if got := strings.TrimSpace(rec.Body.String()); got != `{"error":"bad_request"}` {
-				t.Fatalf("corps = %q, veut {\"error\":\"bad_request\"}", got)
+				t.Fatalf("body = %q, want {\"error\":\"bad_request\"}", got)
 			}
 		})
 	}
@@ -139,24 +139,24 @@ func TestMetricsJSONShapeNodePercent(t *testing.T) {
 		t.Fatalf("json invalide: %v", err)
 	}
 	if body.Metric != "cpu" || body.Unit != "percent" {
-		t.Fatalf("metric=%q unit=%q, veut cpu/percent", body.Metric, body.Unit)
+		t.Fatalf("metric=%q unit=%q, want cpu/percent", body.Metric, body.Unit)
 	}
 	if len(body.Series) != 1 {
-		t.Fatalf("series=%d, veut 1", len(body.Series))
+		t.Fatalf("series=%d, want 1", len(body.Series))
 	}
 	s := body.Series[0]
 	if s.Labels["scope"] != "node" || s.Labels["name"] != "n1" {
 		t.Fatalf("labels=%v", s.Labels)
 	}
 	if len(s.Points) != 2 {
-		t.Fatalf("points=%d, veut 2", len(s.Points))
+		t.Fatalf("points=%d, want 2", len(s.Points))
 	}
 	// Chaque point est un couple [unix secondes, valeur], dans l'ordre chronologique.
 	if s.Points[0][0] != float64(metricsNow.Add(-10*time.Minute).Unix()) || s.Points[0][1] != 40 {
 		t.Fatalf("premier point = %v", s.Points[0])
 	}
 	if s.Points[1][0] <= s.Points[0][0] {
-		t.Fatalf("points non chronologiques : %v", s.Points)
+		t.Fatalf("points out of order: %v", s.Points)
 	}
 }
 
@@ -180,13 +180,13 @@ func TestMetricsUnitsForNamespaceAndApp(t *testing.T) {
 				t.Fatalf("json invalide: %v", err)
 			}
 			if body.Unit != tt.wantUnit {
-				t.Fatalf("unit=%q, veut %q", body.Unit, tt.wantUnit)
+				t.Fatalf("unit=%q, want %q", body.Unit, tt.wantUnit)
 			}
 			if len(body.Series) != 1 || body.Series[0].Labels["name"] != tt.wantName {
-				t.Fatalf("series=%+v, veut une série %q", body.Series, tt.wantName)
+				t.Fatalf("series=%+v, want a series %q", body.Series, tt.wantName)
 			}
 			if body.Series[0].Points[0][1] != tt.wantValue {
-				t.Fatalf("valeur=%v, veut %v", body.Series[0].Points[0][1], tt.wantValue)
+				t.Fatalf("value=%v, want %v", body.Series[0].Points[0][1], tt.wantValue)
 			}
 		})
 	}
@@ -200,7 +200,7 @@ func TestMetricsNameFilter(t *testing.T) {
 		t.Fatalf("json invalide: %v", err)
 	}
 	if body.Series == nil || len(body.Series) != 0 {
-		t.Fatalf("series=%+v, veut un tableau vide", body.Series)
+		t.Fatalf("series=%+v, want an empty array", body.Series)
 	}
 }
 
@@ -212,6 +212,6 @@ func TestMetricsEmptyAndNilSourceEncodeAsArray(t *testing.T) {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	if !strings.Contains(rec.Body.String(), `"series":[]`) {
-		t.Fatalf("body=%s, veut une liste vide et non null", rec.Body.String())
+		t.Fatalf("body=%s, want an empty list, not null", rec.Body.String())
 	}
 }
