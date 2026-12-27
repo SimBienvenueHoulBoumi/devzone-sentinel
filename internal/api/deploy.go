@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/clusters"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/deploy"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/events"
 )
@@ -92,6 +93,10 @@ func (h *Handler) handleClusters(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.registry != nil {
 		registered, err := h.registry.List(r.Context())
+		// Lancement local sans registre (#99) : aucun cluster enregistré, la liste garde le seul cluster courant.
+		if err != nil && h.localCluster && errors.Is(err, clusters.ErrUnavailable) {
+			registered, err = nil, nil
+		}
 		if err != nil {
 			slog.Warn("cluster registry read failed", "err", err)
 			writeError(w, http.StatusServiceUnavailable, "unavailable")
