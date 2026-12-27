@@ -78,6 +78,13 @@ func TestPruneSaturationPair(t *testing.T) {
 	assertKept(t, Prune(evs, fixedNow, week))
 }
 
+func TestPruneNodePressurePair(t *testing.T) {
+	open := []Event{daysAgo(9, KindNodePressureStart, "lab-1/n1/MemoryPressure")}
+	assertKept(t, Prune(open, fixedNow, week), "node_pressure_start:lab-1/n1/MemoryPressure")
+	closed := append(open, daysAgo(8, KindNodePressureEnd, "lab-1/n1/MemoryPressure"))
+	assertKept(t, Prune(closed, fixedNow, week))
+}
+
 func TestPruneZeroRetention(t *testing.T) {
 	evs := []Event{daysAgo(365, KindInfo, "old"), daysAgo(400, KindAppUnhealthy, "a/x")}
 	assertKept(t, Prune(evs, fixedNow, 0), "info:old", "app_unhealthy:a/x")

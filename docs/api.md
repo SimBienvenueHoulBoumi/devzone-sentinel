@@ -172,7 +172,7 @@ Chaque événement a la forme suivante :
 - `id` : identifiant croissant, utilisé par `Last-Event-ID` sur le flux ;
 - `time` : date RFC 3339 UTC, à la seconde ;
 - `source` : `sentinel` pour les événements internes, `probe:<nom>` pour ceux d'une sonde ;
-- `kind` : `saturation_start`, `saturation_end`, `app_unhealthy`, `app_recovered`, `repair`, `info`, `deployment` ou `settings` (émis par la console, source `console`), `cluster` (registre des clusters : enregistrement en source `console`, connexion, enregistrement effectif et injoignabilité en source `agent`) ;
+- `kind` : `saturation_start`, `saturation_end`, `app_unhealthy`, `app_recovered`, `repair`, `info`, `deployment` ou `settings` (émis par la console, source `console`), `cluster` (registre des clusters : enregistrement en source `console`, connexion, enregistrement effectif et injoignabilité en source `agent`), `node_pressure_start` et `node_pressure_end` (condition de pression mémoire, disque ou PID d'un nœud), `oom_kill` (conteneur tué par manque de mémoire) et `eviction` (pod évincé), tirés de la santé rapportée par l'agent, source `agent` ; ces genres sont émis par la console seule et refusés par `POST /api/events` ;
 - `severity` : `info`, `warning` ou `critical` ;
 - `subject` : cible de l'événement (nœud, ou `namespace/application`) ;
 - `message` : texte lisible.
@@ -418,10 +418,11 @@ Liaison WebSocket de l'agent, maintenue en permanence. **Sans SSO**, authentifi�
 - Chaque message de vie est un texte JSON, envoyé toutes les 15 s environ :
 
 ```json
-{"type": "heartbeat", "kubeVersion": "v1.31.0", "agentVersion": "0.1.0", "nodes": [{"name": "node-1", "ready": true}], "profile": {…}, "base": {…}}
+{"type": "heartbeat", "kubeVersion": "v1.31.0", "agentVersion": "0.1.0", "nodes": [{"name": "node-1", "ready": true}], "profile": {…}, "base": {…}, "health": {"pressure": [{"node": "node-1", "condition": "MemoryPressure"}], "oomKills": [{"namespace": "gitlab", "pod": "web-1", "container": "webservice", "at": "2026-12-27T17:50:00Z"}], "evictions": []}}
 ```
 
 - `profile` et `base` sont facultatifs et bornés (voir `GET /api/clusters`) ; hors bornes, le message ferme la liaison.
+- `health` (facultatif) : nœuds dont `MemoryPressure`, `DiskPressure` ou `PIDPressure` vaut `True`, conteneurs tués par manque de mémoire et pods évincés récents (32 entrées au plus par liste, message d'éviction de 200 caractères au plus ; au-delà, ou pour une autre condition, le message de vie est refusé). La console publie chaque fait une seule fois : le début et la fin d'une pression, chaque nouvel arrêt (`oom_kill`, gravité `critical`), chaque nouvelle éviction (`eviction`, `warning`). Au premier message de vie après son démarrage, elle ne republie pas un arrêt ou une éviction plus ancien que ce démarrage.
 - Un message dont le `type` n'est ni `heartbeat`, ni `inventory`, ni `bootstrap`, ni `remove-module`, ou mal formé, ferme la liaison (code WebSocket 1008).
 - Le serveur peut envoyer une **instruction signée** sur la même liaison, par exemple après `POST /api/clusters/{id}/audit` :
 
