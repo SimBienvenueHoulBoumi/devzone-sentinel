@@ -4,6 +4,8 @@ package clusters
 const (
 	maxBaseModules = 32
 	maxBaseError   = 512
+	// maxModuleMessage : cause d'un module (200 caractères côté agent, accentués compris).
+	maxModuleMessage = 1024
 )
 
 // Phases du bootstrap rapportées par l'agent.
@@ -23,6 +25,8 @@ type ModuleStatus struct {
 	Name   string `json:"name"`
 	Sync   string `json:"sync,omitempty"`
 	Health string `json:"health,omitempty"`
+	// Message : cause rapportée par l'agent pour un module qui n'est pas sain.
+	Message string `json:"message,omitempty"`
 }
 
 // validBase borne l'état du socle : phase inconnue, listes ou textes trop longs le rendent invalide.
@@ -34,7 +38,8 @@ func validBase(b *Base) bool {
 		return false
 	}
 	for _, m := range b.Modules {
-		if m.Name == "" || len(m.Name) > maxProfileName || len(m.Sync) > maxFieldLen || len(m.Health) > maxFieldLen {
+		if m.Name == "" || len(m.Name) > maxProfileName || len(m.Sync) > maxFieldLen || len(m.Health) > maxFieldLen ||
+			len(m.Message) > maxModuleMessage {
 			return false
 		}
 	}
