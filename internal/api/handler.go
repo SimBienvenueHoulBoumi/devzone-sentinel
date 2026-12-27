@@ -183,17 +183,13 @@ func (h *Handler) groups(r *http.Request) map[string]bool {
 	return out
 }
 
-// RolePortal ouvre la console ; LegacyRolePortal est son ancienne clé, encore acceptée le temps que tous les
-// accès soient migrés vers RolePortal (infra-ansible #348).
-const (
-	RolePortal       = "portal"
-	LegacyRolePortal = "portail"
-)
+// RolePortal ouvre la console.
+const RolePortal = "portal"
 
-// canPortal : porteur du rôle de la console, sous sa clé actuelle ou l'ancienne.
-func canPortal(groups map[string]bool) bool { return groups[RolePortal] || groups[LegacyRolePortal] }
+// canPortal : porteur du rôle de la console.
+func canPortal(groups map[string]bool) bool { return groups[RolePortal] }
 
-// canPortalOrSupervise : rôle de la console (clé actuelle ou ancienne) ou superadmin.
+// canPortalOrSupervise : rôle de la console ou superadmin.
 func canPortalOrSupervise(groups map[string]bool) bool {
 	return canPortal(groups) || groups["superadmin"]
 }
