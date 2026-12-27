@@ -30,7 +30,7 @@ Réponse :
 
 ```json
 {
-  "groups": ["portail", "superadmin"],
+  "groups": ["portal", "superadmin"],
   "canPortal": true,
   "canSupervise": true
 }
@@ -53,7 +53,7 @@ Les liens viennent des Ingress et des IngressRoute (`traefik.io/v1alpha1`) annot
 Pour une IngressRoute, `<host>` est le premier hôte de `Host(`...`)` dans `spec.routes[0].match` ; une règle sans `Host(` n'est retenue que si elle porte un `href` https valide.
 Si le CRD `IngressRoute` n'existe pas dans le cluster, sa source est ignorée sans erreur.
 Les liens sont triés par groupe puis par nom ; deux liens de même URL ne sont listés qu'une fois (le premier selon ce tri est gardé).
-Exige le rôle `portail` ou `superadmin`, sinon 403.
+Exige le rôle `portal` ou `superadmin`, sinon 403.
 
 Réponse :
 
@@ -298,7 +298,7 @@ autre que GET ou POST) ; 413 ; 429.
 Retourne la liste des clusters, dans cet ordre :
 
 1. le cluster courant, nommé par `CLUSTER_NAME`, en premier et **réservé au superadmin** : un portail ne le voit pas ;
-2. les clusters enregistrés par l'agent (voir `POST /api/clusters/registrations`), ouverts au rôle `portail` ou `superadmin`.
+2. les clusters enregistrés par l'agent (voir `POST /api/clusters/registrations`), ouverts au rôle `portal` ou `superadmin`.
 
 Un appelant sans l'un de ces rôles reçoit 403. Le cluster courant garde la forme qu'il avait avant le registre.
 
@@ -473,7 +473,7 @@ Réponse **202** :
 
 ### `GET /api/clusters/{id}/audit`
 
-Renvoie le dernier rapport d'audit calculé par la plateforme pour le cluster. Ouvert au rôle `portail` ou `superadmin`.
+Renvoie le dernier rapport d'audit calculé par la plateforme pour le cluster. Ouvert au rôle `portal` ou `superadmin`.
 
 ```json
 {
@@ -542,7 +542,7 @@ Corps (JSON) :
   "image": "harbor.devzone.internal/shop/api:1.2.3",
   "port": 8080,
   "replicas": 2,
-  "role": "portail",
+  "role": "portal",
   "resources": {"cpu": "500m", "memory": "512Mi"}
 }
 ```
@@ -552,7 +552,7 @@ Règles de validation :
 - `namespace` : l'un des namespaces de `DEPLOY_NAMESPACES` (défaut `devzone-apps`) ;
 - `image` : doit commencer par `DEPLOY_REGISTRY` (défaut `harbor.devzone.internal/`), avec un tag explicite ; le tag `latest` est refusé ;
 - `port` : de 1 à 65535 ;
-- `role` : l'un des rôles de `DEPLOY_ROLES` (défaut `portail`) ;
+- `role` : l'un des rôles de `DEPLOY_ROLES` (défaut `portal`) ;
 - `replicas` : de 1 à 5 ;
 - `resources.cpu` : quantité Kubernetes positive, au plus `2` ;
 - `resources.memory` : quantité Kubernetes positive, au plus `2Gi`.
@@ -591,7 +591,7 @@ curl -X POST https://sentinel.example/api/deployments \
   -H 'X-Auth-Request-Groups: superadmin' \
   -H 'X-Auth-Request-User: alice' \
   -H 'Content-Type: application/json' \
-  -d '{"namespace":"devzone-apps","name":"shop-api","image":"harbor.devzone.internal/shop/api:1.2.3","port":8080,"replicas":2,"role":"portail","resources":{"cpu":"500m","memory":"512Mi"}}'
+  -d '{"namespace":"devzone-apps","name":"shop-api","image":"harbor.devzone.internal/shop/api:1.2.3","port":8080,"replicas":2,"role":"portal","resources":{"cpu":"500m","memory":"512Mi"}}'
 ```
 
 ### `DELETE /api/deployments/{namespace}/{name}`
@@ -759,7 +759,7 @@ Réponse **202** : `{"instructionId": "…", "expiresAt": "…"}`, comme pour l'
 
 ### `GET /api/clusters/{id}/bootstrap`
 
-Catalogue du socle et dernière demande. Ouvert au rôle `portail` ou `superadmin`.
+Catalogue du socle et dernière demande. Ouvert au rôle `portal` ou `superadmin`.
 
 ```json
 {
@@ -820,10 +820,10 @@ service, relu à chaque appel), facultatifs `ZITADEL_HOST` (en-tête Host si l'a
 
 ```json
 {
-  "roles": [{"key": "portail", "displayName": "Portail des services"}, {"key": "superadmin", "displayName": "Superadmin"}],
+  "roles": [{"key": "portal", "displayName": "Services portal"}, {"key": "superadmin", "displayName": "Superadmin"}],
   "members": [
     {"id": "2840…", "userName": "ada@example.org", "email": "ada@example.org", "displayName": "Ada Lovelace",
-     "roles": ["portail"], "state": "active"}
+     "roles": ["portal"], "state": "active"}
   ]
 }
 ```

@@ -108,9 +108,9 @@ func TestClusterAuditRequiresSuperadminForPostAndKnownCluster(t *testing.T) {
 		want         int
 	}{
 		{http.MethodGet, "", http.StatusForbidden},
-		{http.MethodGet, "portail", http.StatusNotFound}, // no report yet
+		{http.MethodGet, "portal", http.StatusNotFound}, // no report yet
 		{http.MethodPost, "", http.StatusForbidden},
-		{http.MethodPost, "portail", http.StatusForbidden},
+		{http.MethodPost, "portal", http.StatusForbidden},
 		{http.MethodPut, "superadmin", http.StatusMethodNotAllowed},
 		{http.MethodGet, "superadmin", http.StatusNotFound},
 	} {
@@ -125,7 +125,7 @@ func TestClusterAuditRequiresSuperadminForPostAndKnownCluster(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("unknown cluster: status %d, want 404", rec.Code)
 	}
-	rec = env.do(http.MethodGet, "/api/clusters/unknown/audit", "", "portail", "")
+	rec = env.do(http.MethodGet, "/api/clusters/unknown/audit", "", "portal", "")
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("GET unknown cluster: status %d, want 404", rec.Code)
 	}

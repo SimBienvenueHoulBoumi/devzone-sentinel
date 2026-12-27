@@ -118,7 +118,7 @@ func TestSettingsForbiddenWithoutSuperadmin(t *testing.T) {
 		{http.MethodGet, "/api/settings/status", ""},
 		{http.MethodPut, "/api/settings/secrets/gitlab-token", `{"value":"` + settingsTestToken + `"}`},
 	}
-	for _, groups := range []string{"", "portail", "portail,devs"} {
+	for _, groups := range []string{"", "portal", "portal,devs"} {
 		for _, r := range routes {
 			rec := e.call(r.method, r.path, r.body, groups)
 			if rec.Code != http.StatusForbidden {

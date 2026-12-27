@@ -66,7 +66,7 @@ func (h *Handler) WithDeploy(d DeployDeps) *Handler {
 // Pourquoi la forme inchangée en tête : les clients existants lisent toujours le cluster courant en premier.
 func (h *Handler) handleClusters(w http.ResponseWriter, r *http.Request) {
 	groups := h.groups(r)
-	if !hasAny(groups, "portail", "superadmin") {
+	if !canPortalOrSupervise(groups) {
 		writeError(w, http.StatusForbidden, "forbidden")
 		return
 	}

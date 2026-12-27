@@ -51,8 +51,8 @@ func TestMetricsAccessMatrix(t *testing.T) {
 		want   int
 	}{
 		{name: "superadmin", groups: "superadmin", want: 200},
-		{name: "superadmin parmi d'autres", groups: "portail, superadmin", want: 200},
-		{name: "portal only", groups: "portail", want: 403},
+		{name: "superadmin parmi d'autres", groups: "portal, superadmin", want: 200},
+		{name: "portal only", groups: "portal", want: 403},
 		{name: "autre groupe", groups: "other", want: 403},
 		{name: "no group", groups: "", want: 403},
 	}

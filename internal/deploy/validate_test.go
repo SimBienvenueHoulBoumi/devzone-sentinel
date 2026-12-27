@@ -10,7 +10,7 @@ func testOptions() Options {
 	return Options{
 		Registry:   "harbor.devzone.internal/",
 		Namespaces: []string{"devzone-apps", "org-acme"},
-		Roles:      []string{"portail"},
+		Roles:      []string{"portal"},
 	}
 }
 
@@ -22,7 +22,7 @@ func validRequest() Request {
 		Image:     "harbor.devzone.internal/shop/api:1.2.3",
 		Port:      8080,
 		Replicas:  2,
-		Role:      "portail",
+		Role:      "portal",
 		Resources: Resources{CPU: "500m", Memory: "512Mi"},
 	}
 }

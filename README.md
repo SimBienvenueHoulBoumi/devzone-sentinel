@@ -8,7 +8,7 @@ sont en erreur**. L'interface utilisateur est une application Next.js dans le d�
 |---|---|---|
 | `GET /healthz` | public | `ok` |
 | `GET /api/me` | toujours autorisé | groupes et droits de l'appelant |
-| `GET /api/links` | rôle `portail` ou `superadmin` | liens vers les services de la plateforme |
+| `GET /api/links` | rôle `portal` ou `superadmin` | liens vers les services de la plateforme |
 | `GET /api/apps` | rôle `superadmin` | état en direct des applications, réparations et leur historique |
 | `GET /api/history?limit=` | rôle `superadmin` | historique des réparations |
 | `GET /api/metrics?metric=&scope=&name=&range=&step=` | rôle `superadmin` | séries CPU et mémoire (nœuds, namespaces, applications) |
@@ -92,5 +92,5 @@ curl -H "X-Auth-Request-Groups: superadmin" http://127.0.0.1:8090/api/apps
   local ne redémarre aucune application par surprise. `DRY_RUN=false` les rend réelles.
 - Sans `CLUSTERS_CONFIGMAP`, le cluster du contexte `kubectl` compte comme connecté (`/api/setup`) : la console
   s'ouvre sans agent enregistré.
-- Les droits viennent de l'en-tête `X-Auth-Request-Groups` (`portail`, `superadmin`), posé en production par le SSO.
+- Les droits viennent de l'en-tête `X-Auth-Request-Groups` (`portal`, `superadmin`), posé en production par le SSO.
 - Pour l'interface : `devzone-sentinel-web`, `SENTINEL_API_URL=http://127.0.0.1:8090 DEV_GROUPS=superadmin npm run dev`.

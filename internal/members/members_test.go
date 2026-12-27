@@ -44,11 +44,11 @@ func (f *fakeDirectory) Remove(_ context.Context, m Member) error {
 
 func newFake() *fakeDirectory {
 	return &fakeDirectory{
-		roles: []Role{{Key: "superadmin", DisplayName: "Superadmin"}, {Key: "portail", DisplayName: "Portal"}},
+		roles: []Role{{Key: "superadmin", DisplayName: "Superadmin"}, {Key: "portal", DisplayName: "Portal"}},
 		members: []Member{
-			{ID: "u1", UserName: "admin", Email: "admin@example.org", DisplayName: "Zoe Admin", Roles: []string{"portail", "superadmin"}, State: StateActive, grantID: "g1"},
-			{ID: "u2", UserName: "ada@example.org", Email: "ada@example.org", DisplayName: "Ada Lovelace", Roles: []string{"portail"}, State: StateActive, grantID: "g2"},
-			{ID: "u3", UserName: "bob@example.org", Email: "bob@example.org", DisplayName: "Bob", Roles: []string{"portail"}, State: StateInvited, grantID: "g3"},
+			{ID: "u1", UserName: "admin", Email: "admin@example.org", DisplayName: "Zoe Admin", Roles: []string{"portal", "superadmin"}, State: StateActive, grantID: "g1"},
+			{ID: "u2", UserName: "ada@example.org", Email: "ada@example.org", DisplayName: "Ada Lovelace", Roles: []string{"portal"}, State: StateActive, grantID: "g2"},
+			{ID: "u3", UserName: "bob@example.org", Email: "bob@example.org", DisplayName: "Bob", Roles: []string{"portal"}, State: StateInvited, grantID: "g3"},
 		},
 	}
 }
@@ -60,7 +60,7 @@ func TestListSortsMembersAndRoles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Roles[0].Key != "portail" || got.Members[0].ID != "u2" || got.Members[2].ID != "u1" {
+	if got.Roles[0].Key != "portal" || got.Members[0].ID != "u2" || got.Members[2].ID != "u1" {
 		t.Errorf("overview = %+v", got)
 	}
 }
@@ -69,12 +69,12 @@ func TestInviteValidatesThenCreates(t *testing.T) {
 	f := newFake()
 	svc := NewService(f)
 	m, err := svc.Invite(context.Background(), Invitation{
-		Email: " grace@example.org ", GivenName: "Grace", FamilyName: "Hopper", Roles: []string{"portail", "portail"},
+		Email: " grace@example.org ", GivenName: "Grace", FamilyName: "Hopper", Roles: []string{"portal", "portal"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.ID != "u-new" || m.State != StateInvited || !reflect.DeepEqual(m.Roles, []string{"portail"}) {
+	if m.ID != "u-new" || m.State != StateInvited || !reflect.DeepEqual(m.Roles, []string{"portal"}) {
 		t.Errorf("member = %+v", m)
 	}
 	if f.invited.Email != "grace@example.org" {
@@ -94,13 +94,13 @@ func TestInviteValidatesThenCreates(t *testing.T) {
 func TestUpdateRolesAndActivation(t *testing.T) {
 	f := newFake()
 	svc := NewService(f)
-	roles := []string{"superadmin", "portail"}
+	roles := []string{"superadmin", "portal"}
 	off := false
 	m, err := svc.Update(context.Background(), admin, "u2", Change{Roles: &roles, Active: &off})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.State != StateInactive || !reflect.DeepEqual(m.Roles, []string{"portail", "superadmin"}) {
+	if m.State != StateInactive || !reflect.DeepEqual(m.Roles, []string{"portal", "superadmin"}) {
 		t.Errorf("member = %+v", m)
 	}
 	if !reflect.DeepEqual(f.calls, []string{"roles:u2:g2", "deactivate:u2"}) {
@@ -124,7 +124,7 @@ func TestUpdateRolesAndActivation(t *testing.T) {
 func TestNoSelfLockout(t *testing.T) {
 	f := newFake()
 	svc := NewService(f)
-	portal := []string{"portail"}
+	portal := []string{"portal"}
 	off := false
 	for name, err := range map[string]error{
 		"own superadmin role": func() error {
