@@ -133,8 +133,8 @@ func TestFromEnvRegistryPrefix(t *testing.T) {
 	}
 }
 
-// TestRegistryPrefixVideSansURL vérifie qu'un registre non réglé n'accepte aucune image.
-func TestRegistryPrefixVideSansURL(t *testing.T) {
+// TestRegistryPrefixEmptyWithoutURL vérifie qu'un registre non réglé n'accepte aucune image.
+func TestRegistryPrefixEmptyWithoutURL(t *testing.T) {
 	if got := (Registry{}).RegistryPrefix(); got != "" {
 		t.Fatalf("prefix without URL = %q, want empty", got)
 	}
