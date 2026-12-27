@@ -486,3 +486,22 @@ func TestRegistrationRefusesAnInvalidRepositoryAccess(t *testing.T) {
 		}
 	}
 }
+
+func TestClustersLocalRunWithoutRegistryListsTheCurrentCluster(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	// Sans ConfigMap du registre, le registre répond ErrUnavailable, comme un lancement local sans CLUSTERS_CONFIGMAP.
+	reg := clusters.NewRegistry(clusters.NewStore(fake.NewSimpleClientset(), "devzone", "", log), nil, log, nil)
+	h := NewHandler(nil, nil, nil, "X-Auth-Request-Groups").
+		WithDeploy(DeployDeps{Cluster: fakeDeployCluster{}}).
+		WithClusters(reg, testPlatformURL)
+	env := &clusterEnv{h: h, reg: reg}
+	if rec := env.do(http.MethodGet, "/api/clusters", "", "superadmin", ""); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("in cluster without registry: status %d, want 503", rec.Code)
+	}
+	h.WithLocalCluster()
+	rec := env.do(http.MethodGet, "/api/clusters", "", "superadmin", "")
+	var list []map[string]any
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &list) != nil || len(list) != 1 {
+		t.Fatalf("local run: status %d, body %s", rec.Code, rec.Body)
+	}
+}
