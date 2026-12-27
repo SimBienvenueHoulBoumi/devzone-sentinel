@@ -150,14 +150,14 @@ func (h *Handler) handleMe(w http.ResponseWriter, r *http.Request) {
 	sort.Strings(gs)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"groups":       gs,
-		"canPortal":    groups["portail"],
+		"canPortal":    canPortal(groups),
 		"canSupervise": groups["superadmin"],
 	})
 }
 
 func (h *Handler) handleLinks(w http.ResponseWriter, r *http.Request) {
 	groups := h.groups(r)
-	if !hasAny(groups, "portail", "superadmin") {
+	if !canPortalOrSupervise(groups) {
 		writeError(w, http.StatusForbidden, "forbidden")
 		return
 	}
@@ -183,13 +183,19 @@ func (h *Handler) groups(r *http.Request) map[string]bool {
 	return out
 }
 
-func hasAny(groups map[string]bool, allowed ...string) bool {
-	for _, a := range allowed {
-		if groups[a] {
-			return true
-		}
-	}
-	return false
+// RolePortal ouvre la console ; LegacyRolePortal est son ancienne clé, encore acceptée le temps que tous les
+// accès soient migrés vers RolePortal (infra-ansible #348).
+const (
+	RolePortal       = "portal"
+	LegacyRolePortal = "portail"
+)
+
+// canPortal : porteur du rôle de la console, sous sa clé actuelle ou l'ancienne.
+func canPortal(groups map[string]bool) bool { return groups[RolePortal] || groups[LegacyRolePortal] }
+
+// canPortalOrSupervise : rôle de la console (clé actuelle ou ancienne) ou superadmin.
+func canPortalOrSupervise(groups map[string]bool) bool {
+	return canPortal(groups) || groups["superadmin"]
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

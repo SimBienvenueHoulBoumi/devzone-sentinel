@@ -35,7 +35,7 @@ func TestRenderValuesIsDeterministicAndComplete(t *testing.T) {
 		"image: harbor.devzone.internal/shop/api:1.2.3",
 		"port: 8080",
 		"replicas: 2",
-		"role: portail",
+		"role: portal",
 		"cpu: 500m",
 		"memory: 512Mi",
 		"host: shop-api.devzone.internal",

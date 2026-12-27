@@ -86,7 +86,7 @@ func (h *Handler) handleClusterRegistrations(w http.ResponseWriter, r *http.Requ
 
 // handleSetup indique si au moins un cluster est connecté. Portail ou superadmin.
 func (h *Handler) handleSetup(w http.ResponseWriter, r *http.Request) {
-	if !hasAny(h.groups(r), "portail", "superadmin") {
+	if !canPortalOrSupervise(h.groups(r)) {
 		writeError(w, http.StatusForbidden, "forbidden")
 		return
 	}

@@ -34,28 +34,29 @@ func TestAccessMatrix(t *testing.T) {
 		want   int
 	}{
 		{name: "me no group", path: "/api/me", header: "", want: 200},
-		{name: "me portail", path: "/api/me", header: "portail", want: 200},
+		{name: "me portal", path: "/api/me", header: "portal", want: 200},
 		{name: "me superadmin", path: "/api/me", header: "superadmin", want: 200},
 		{name: "me other", path: "/api/me", header: "other", want: 200},
 		{name: "me malformed", path: "/api/me", header: " , , ", want: 200},
-		{name: "links portail", path: "/api/links", header: "portail", want: 200},
+		{name: "links portal", path: "/api/links", header: "portal", want: 200},
+		{name: "links legacy portail", path: "/api/links", header: "portail", want: 200},
 		{name: "links superadmin", path: "/api/links", header: "superadmin", want: 200},
 		{name: "links other", path: "/api/links", header: "other", want: 403},
 		{name: "links missing", path: "/api/links", header: "", want: 403},
 		{name: "links malformed", path: "/api/links", header: " , , ", want: 403},
 		{name: "apps superadmin", path: "/api/apps", header: "superadmin", want: 200},
-		{name: "apps portail", path: "/api/apps", header: "portail", want: 403},
+		{name: "apps portal", path: "/api/apps", header: "portal", want: 403},
 		{name: "apps other", path: "/api/apps", header: "other", want: 403},
 		{name: "apps missing", path: "/api/apps", header: "", want: 403},
 		{name: "history superadmin", path: "/api/history", header: "superadmin", want: 200},
-		{name: "history portail", path: "/api/history", header: "portail", want: 403},
+		{name: "history portal", path: "/api/history", header: "portal", want: 403},
 		{name: "history other", path: "/api/history", header: "other", want: 403},
 		{name: "history missing", path: "/api/history", header: "", want: 403},
 		{name: "healthz public", path: "/healthz", header: "", want: 200},
-		{name: "healthz with group", path: "/healthz", header: "portail", want: 200},
+		{name: "healthz with group", path: "/healthz", header: "portal", want: 200},
 		{name: "root 404", path: "/", header: "", want: 404},
 		{name: "unknown 404", path: "/api/unknown", header: "superadmin", want: 404},
-		{name: "csv groups links", path: "/api/links", header: "team, portail, x", want: 200},
+		{name: "csv groups links", path: "/api/links", header: "team, portal, x", want: 200},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -75,7 +76,7 @@ func TestAccessMatrix(t *testing.T) {
 func TestMeJSON(t *testing.T) {
 	handler := newHandler(t)
 	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
-	req.Header.Set("X-Groups", "superadmin, portail")
+	req.Header.Set("X-Groups", "superadmin, portal")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	if rec.Code != 200 {
@@ -120,7 +121,7 @@ func TestLinksJSON(t *testing.T) {
 		{Name: "A", Description: "d", Group: "G1", URL: "https://a.example.com/"},
 	}}
 	req := httptest.NewRequest(http.MethodGet, "/api/links", nil)
-	req.Header.Set("X-Groups", "portail")
+	req.Header.Set("X-Groups", "portal")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	if rec.Code != 200 {
@@ -196,7 +197,7 @@ func TestAppsJSON(t *testing.T) {
 func TestAppsForbidden(t *testing.T) {
 	handler := newHandler(t)
 	req := httptest.NewRequest(http.MethodGet, "/api/apps", nil)
-	req.Header.Set("X-Groups", "portail")
+	req.Header.Set("X-Groups", "portal")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	if rec.Code != 403 {
@@ -311,7 +312,7 @@ func TestHistoryLimitDefaultAndBound(t *testing.T) {
 func TestHistoryForbidden(t *testing.T) {
 	handler := newHandler(t)
 	req := httptest.NewRequest(http.MethodGet, "/api/history", nil)
-	req.Header.Set("X-Groups", "portail")
+	req.Header.Set("X-Groups", "portal")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	if rec.Code != 403 {
@@ -333,7 +334,7 @@ func TestEmptyListsEncodeAsArrays(t *testing.T) {
 		path   string
 		header string
 	}{
-		{path: "/api/links", header: "portail"},
+		{path: "/api/links", header: "portal"},
 		{path: "/api/apps", header: "superadmin"},
 		{path: "/api/history", header: "superadmin"},
 	}
@@ -373,7 +374,7 @@ func TestLinksShape(t *testing.T) {
 		{Name: "A", Description: "d", Group: "G1", URL: "https://a.example.com/"},
 	}}
 	req := httptest.NewRequest(http.MethodGet, "/api/links", nil)
-	req.Header.Set("X-Groups", "portail")
+	req.Header.Set("X-Groups", "portal")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 	var body []map[string]any
@@ -445,5 +446,21 @@ func TestNotFoundJSON(t *testing.T) {
 		if body["error"] != "not_found" {
 			t.Fatalf("path=%s error=%q", path, body["error"])
 		}
+	}
+}
+
+// Ancienne clé du rôle de la console : encore acceptée pendant la migration des accès.
+func TestMeAcceptsTheLegacyPortalRole(t *testing.T) {
+	handler := newHandler(t)
+	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	req.Header.Set("X-Groups", "portail")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("invalid json: %v", err)
+	}
+	if body["canPortal"] != true || body["canSupervise"] != false {
+		t.Fatalf("flags=%v %v", body["canPortal"], body["canSupervise"])
 	}
 }
