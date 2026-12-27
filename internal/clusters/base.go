@@ -1,5 +1,7 @@
 package clusters
 
+import "net/url"
+
 // Bornes de l'état du socle, alignées sur le catalogue de l'agent (devzone-agent #29).
 const (
 	maxBaseModules = 32
@@ -27,6 +29,23 @@ type ModuleStatus struct {
 	Health string `json:"health,omitempty"`
 	// Message : cause rapportée par l'agent pour un module qui n'est pas sain.
 	Message string `json:"message,omitempty"`
+	// URL : adresse publique du module (https, tirée de son Ingress par Argo CD) ; vide sans Ingress.
+	URL string `json:"url,omitempty"`
+}
+
+// maxModuleURL borne l'adresse d'un module, comme l'agent.
+const maxModuleURL = 2048
+
+// validModuleURL : vide, ou adresse https absolue avec un hôte, sans identifiants.
+func validModuleURL(raw string) bool {
+	if raw == "" {
+		return true
+	}
+	if len(raw) > maxModuleURL {
+		return false
+	}
+	u, err := url.Parse(raw)
+	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil
 }
 
 // validBase borne l'état du socle : phase inconnue, listes ou textes trop longs le rendent invalide.
@@ -39,7 +58,7 @@ func validBase(b *Base) bool {
 	}
 	for _, m := range b.Modules {
 		if m.Name == "" || len(m.Name) > maxProfileName || len(m.Sync) > maxFieldLen || len(m.Health) > maxFieldLen ||
-			len(m.Message) > maxModuleMessage {
+			len(m.Message) > maxModuleMessage || !validModuleURL(m.URL) {
 			return false
 		}
 	}

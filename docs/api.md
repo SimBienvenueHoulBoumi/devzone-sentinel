@@ -335,7 +335,7 @@ Réponse :
     "base": {
       "allowed": true,
       "phase": "done",
-      "modules": [{"name": "traefik", "sync": "Synced", "health": "Healthy"}]
+      "modules": [{"name": "gitlab", "sync": "Synced", "health": "Healthy", "url": "https://gitlab.example.org/"}]
     }
   }
 ]
@@ -343,7 +343,7 @@ Réponse :
 
 - Entrée d'un cluster enregistré : `status` vaut `pending` (aucun message de vie reçu), `connected` (un message de vie a moins de 45 s) ou `unreachable` (sinon) ; `lastSeen` est `null` tant qu'aucun message de vie n'a été reçu.
 - `profile` : profil détecté par l'agent dès sa connexion (distribution, architectures, ressources allouables cumulées, classes de stockage et d'ingress, outils du socle déjà présents) ; `null` tant qu'il n'a pas été reçu. Un message de vie sans profil garde le dernier connu.
-- `base` : état du socle rapporté à chaque message de vie ; `null` pour un agent qui ne le rapporte pas. `allowed` dit si le propriétaire du cluster a autorisé le bootstrap (`devzonectl agent install --allow-bootstrap`) ; `phase` vaut `installing`, `applying`, `done` ou `failed` (avec `error`), absente avant toute installation ; `modules` donne la synchronisation et la santé de l'Application Argo CD de chaque module.
+- `base` : état du socle rapporté à chaque message de vie ; `null` pour un agent qui ne le rapporte pas. `allowed` dit si le propriétaire du cluster a autorisé le bootstrap (`devzonectl agent install --allow-bootstrap`) ; `phase` vaut `installing`, `applying`, `done` ou `failed` (avec `error`), absente avant toute installation ; `modules` donne la synchronisation et la santé de l'Application Argo CD de chaque module, et `url`, son adresse publique en https (tirée de son Ingress par Argo CD), absente pour un module sans Ingress ; une adresse qui n'est pas en https, contient des identifiants ou dépasse 2048 caractères fait refuser le message de vie.
 - `cpu` et `memory` : capacité allouable du nœud, au format Kubernetes (cluster courant seulement).
 - Aucun jeton ni empreinte n'est jamais renvoyé.
 
