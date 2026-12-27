@@ -28,7 +28,7 @@ func TestRenderValuesIsDeterministicAndComplete(t *testing.T) {
 		t.Fatalf("RenderValues: %v", err)
 	}
 	if string(first) != string(second) {
-		t.Error("le rendu doit être déterministe")
+		t.Error("the rendering must be deterministic")
 	}
 	out := string(first)
 	for _, want := range []string{
@@ -41,7 +41,7 @@ func TestRenderValuesIsDeterministicAndComplete(t *testing.T) {
 		"host: shop-api.devzone.internal",
 	} {
 		if !strings.Contains(out, want) {
-			t.Errorf("values.yaml sans %q :\n%s", want, out)
+			t.Errorf("values.yaml without %q:\n%s", want, out)
 		}
 	}
 }
@@ -52,7 +52,7 @@ func TestRenderValuesUsesConfiguredDomain(t *testing.T) {
 		t.Fatalf("RenderValues: %v", err)
 	}
 	if !strings.Contains(string(out), "host: shop-api.exemple.lan") {
-		t.Errorf("domaine non appliqué :\n%s", out)
+		t.Errorf("domain not applied:\n%s", out)
 	}
 }
 
@@ -79,22 +79,22 @@ func TestClusterInfo(t *testing.T) {
 		t.Fatalf("Info: %v", err)
 	}
 	if info.Name != "devzone" || !info.Connected {
-		t.Errorf("cluster inattendu : %+v", info)
+		t.Errorf("cluster inattendu: %+v", info)
 	}
 	if info.Version == "" {
-		t.Error("version attendue non vide")
+		t.Error("version expected not empty")
 	}
 	if len(info.Nodes) != 2 {
-		t.Fatalf("nœuds = %d, attendu 2", len(info.Nodes))
+		t.Fatalf("nodes = %d, want 2", len(info.Nodes))
 	}
 	byName := map[string]NodeInfo{}
 	for _, n := range info.Nodes {
 		byName[n.Name] = n
 	}
 	if !byName["node-1"].Ready || byName["node-2"].Ready {
-		t.Errorf("état Ready inattendu : %+v", info.Nodes)
+		t.Errorf("unexpected Ready state: %+v", info.Nodes)
 	}
 	if byName["node-1"].CPU != "3" || byName["node-1"].Memory != "4Gi" {
-		t.Errorf("allocatables inattendus : %+v", byName["node-1"])
+		t.Errorf("allocatables inattendus: %+v", byName["node-1"])
 	}
 }

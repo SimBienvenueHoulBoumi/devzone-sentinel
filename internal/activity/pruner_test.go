@@ -46,7 +46,7 @@ func TestPrunerOnceRemovesAndSaves(t *testing.T) {
 		t.Fatalf("history = %+v, want empty", history.Entries())
 	}
 	if !strings.Contains(logs.String(), "1 ") {
-		t.Fatalf("log sans le nombre retiré : %s", logs.String())
+		t.Fatalf("log without the removed count: %s", logs.String())
 	}
 }
 

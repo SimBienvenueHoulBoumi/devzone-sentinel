@@ -57,14 +57,14 @@ func TestDetectorSaturationStartThenEnd(t *testing.T) {
 	appendNode(store, metrics.MetricCPU, "n1", detectorStart.Add(2*time.Minute), 96)
 	d.Check()
 	if got := pub.all(); len(got) != 0 {
-		t.Fatalf("deux mesures ne doivent pas suffire: %+v", got)
+		t.Fatalf("two samples must not be enough: %+v", got)
 	}
 	appendNode(store, metrics.MetricCPU, "n1", detectorStart.Add(3*time.Minute), 97)
 	d.Check()
 
 	got := pub.all()
 	if len(got) != 1 || got[0].Kind != events.KindSaturationStart || got[0].Subject != "n1" || got[0].Severity != events.SeverityWarning {
-		t.Fatalf("après 3 mesures: %+v, veut un saturation_start sur n1", got)
+		t.Fatalf("after 3 samples: %+v, want a saturation_start on n1", got)
 	}
 
 	// Retour sous le seuil : l'événement de fin est émis.
@@ -73,10 +73,10 @@ func TestDetectorSaturationStartThenEnd(t *testing.T) {
 
 	got = pub.all()
 	if len(got) != 2 || got[1].Kind != events.KindSaturationEnd || got[1].Subject != "n1" {
-		t.Fatalf("après retour sous le seuil: %+v, veut un saturation_end en second", got)
+		t.Fatalf("after going back under the threshold: %+v, want a saturation_end second", got)
 	}
 	if got[0].Source != events.SourceSentinel {
-		t.Fatalf("source=%q, veut sentinel", got[0].Source)
+		t.Fatalf("source=%q, want sentinel", got[0].Source)
 	}
 }
 
@@ -91,7 +91,7 @@ func TestDetectorNoEventWhenBelowSamples(t *testing.T) {
 	d.Check()
 
 	if got := pub.all(); len(got) != 0 {
-		t.Fatalf("pic isolé ou série rompue ne doit rien émettre: %+v", got)
+		t.Fatalf("an isolated peak or a broken series must emit nothing: %+v", got)
 	}
 }
 
@@ -105,13 +105,13 @@ func TestDetectorDoesNotCountSampleTwice(t *testing.T) {
 	d.Check()
 	d.Check()
 	if got := pub.all(); len(got) != 0 {
-		t.Fatalf("mesures relues comptées deux fois: %+v", got)
+		t.Fatalf("samples read again counted twice: %+v", got)
 	}
 
 	appendNode(store, metrics.MetricCPU, "n1", detectorStart.Add(3*time.Minute), 95)
 	d.Check()
 	if got := pub.all(); len(got) != 1 || got[0].Kind != events.KindSaturationStart {
-		t.Fatalf("après la troisième mesure distincte: %+v, veut saturation_start", got)
+		t.Fatalf("after the third distinct sample: %+v, want saturation_start", got)
 	}
 }
 
@@ -124,7 +124,7 @@ func TestDetectorIgnoresSamplesBeforeStart(t *testing.T) {
 	}
 	d.Check()
 	if got := pub.all(); len(got) != 0 {
-		t.Fatalf("mesures antérieures au démarrage comptées: %+v", got)
+		t.Fatalf("samples older than the start counted: %+v", got)
 	}
 }
 
@@ -141,10 +141,10 @@ func TestDetectorMemoryIsTrackedSeparately(t *testing.T) {
 
 	got := pub.all()
 	if len(got) != 1 || got[0].Kind != events.KindSaturationStart || got[0].Subject != "n2" {
-		t.Fatalf("événements=%+v, veut un seul saturation_start sur n2", got)
+		t.Fatalf("events=%+v, want a single saturation_start on n2", got)
 	}
 	if !strings.Contains(got[0].Message, "memory") {
-		t.Fatalf("message=%q, veut la mention de la mémoire", got[0].Message)
+		t.Fatalf("message=%q, want the memory mentioned", got[0].Message)
 	}
 }
 
@@ -160,7 +160,7 @@ func TestDetectorRunStopsOnContextCancel(t *testing.T) {
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
-		t.Fatalf("Run ne s'arrête pas à l'annulation du contexte (fuite de goroutine)")
+		t.Fatalf("Run does not stop when the context is cancelled (goroutine leak)")
 	}
 }
 
@@ -170,6 +170,6 @@ func TestDetectorNoEndWithoutStart(t *testing.T) {
 	appendNode(store, metrics.MetricCPU, "n1", detectorStart.Add(1*time.Minute), 20)
 	d.Check()
 	if got := pub.all(); len(got) != 0 {
-		t.Fatalf("aucune saturation en cours, pas de fin à émettre: %+v", got)
+		t.Fatalf("no saturation in progress, no end to emit: %+v", got)
 	}
 }

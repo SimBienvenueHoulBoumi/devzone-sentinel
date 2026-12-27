@@ -73,12 +73,12 @@ func TestStoreDelete(t *testing.T) {
 
 	prev, ok := s.Delete(key)
 	if !ok || prev.Reason != ReasonCrashLoopBackOff {
-		t.Fatalf("Delete = %+v, %v ; veut l'état précédent", prev, ok)
+		t.Fatalf("Delete = %+v, %v; want the previous state", prev, ok)
 	}
 	if _, ok := s.Get(key); ok {
-		t.Fatal("clé encore présente après Delete")
+		t.Fatal("key still present after Delete")
 	}
 	if _, ok := s.Delete(key); ok {
-		t.Fatal("second Delete : veut false")
+		t.Fatal("second Delete: want false")
 	}
 }

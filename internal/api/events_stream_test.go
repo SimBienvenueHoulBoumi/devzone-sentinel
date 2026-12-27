@@ -41,11 +41,11 @@ func nextLine(t *testing.T, lines <-chan string) string {
 	select {
 	case l, ok := <-lines:
 		if !ok {
-			t.Fatalf("flux terminé inopinément")
+			t.Fatalf("stream ended unexpectedly")
 		}
 		return l
 	case <-time.After(lineTimeout):
-		t.Fatalf("aucune ligne du flux dans le délai")
+		t.Fatalf("no stream line in time")
 	}
 	return ""
 }
@@ -86,7 +86,7 @@ func openStream(t *testing.T, srv *httptest.Server, lastID string) *streamConn {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/events/stream", nil)
 	if err != nil {
 		cancel()
-		t.Fatalf("requête: %v", err)
+		t.Fatalf("request: %v", err)
 	}
 	req.Header.Set("X-Groups", "superadmin")
 	if lastID != "" {
@@ -95,15 +95,15 @@ func openStream(t *testing.T, srv *httptest.Server, lastID string) *streamConn {
 	resp, err := srv.Client().Do(req)
 	if err != nil {
 		cancel()
-		t.Fatalf("connexion au flux: %v", err)
+		t.Fatalf("connect to the stream: %v", err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		cancel()
-		t.Fatalf("status=%d, veut 200", resp.StatusCode)
+		t.Fatalf("status=%d, want 200", resp.StatusCode)
 	}
 	if ct := resp.Header.Get("Content-Type"); ct != "text/event-stream" {
 		cancel()
-		t.Fatalf("content-type=%q, veut text/event-stream", ct)
+		t.Fatalf("content-type=%q, want text/event-stream", ct)
 	}
 	done := make(chan struct{})
 	t.Cleanup(func() { close(done) })
@@ -120,7 +120,7 @@ func waitFor(t *testing.T, cond func() bool, msg string) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	t.Fatalf("délai dépassé : %s", msg)
+	t.Fatalf("timeout: %s", msg)
 }
 
 func TestStreamRequiresSuperadmin(t *testing.T) {
@@ -132,11 +132,11 @@ func TestStreamRequiresSuperadmin(t *testing.T) {
 	req.Header.Set("X-Groups", "portail")
 	resp, err := srv.Client().Do(req)
 	if err != nil {
-		t.Fatalf("requête: %v", err)
+		t.Fatalf("request: %v", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("status=%d, veut 403", resp.StatusCode)
+		t.Fatalf("status=%d, want 403", resp.StatusCode)
 	}
 }
 
@@ -147,13 +147,13 @@ func TestStreamDeliversLiveEvents(t *testing.T) {
 
 	conn := openStream(t, srv, "")
 	defer conn.cancel()
-	waitFor(t, func() bool { return bus.SubscriberCount() == 1 }, "abonnement du flux")
+	waitFor(t, func() bool { return bus.SubscriberCount() == 1 }, "stream subscription")
 
-	bus.Publish(events.Event{Source: events.SourceSentinel, Kind: events.KindAppUnhealthy, Severity: events.SeverityCritical, Subject: "shop/api", Message: "en erreur"})
+	bus.Publish(events.Event{Source: events.SourceSentinel, Kind: events.KindAppUnhealthy, Severity: events.SeverityCritical, Subject: "shop/api", Message: "failing"})
 
 	id, data := nextEvent(t, conn.lines)
 	if id != "1" {
-		t.Fatalf("id=%q, veut 1", id)
+		t.Fatalf("id=%q, want 1", id)
 	}
 	if !strings.Contains(data, `"kind":"app_unhealthy"`) || !strings.Contains(data, `"subject":"shop/api"`) {
 		t.Fatalf("data=%s", data)
@@ -171,7 +171,7 @@ func TestStreamSendsHeartbeat(t *testing.T) {
 
 	// Aucun événement publié : seul le battement de cœur doit arriver.
 	if l := nextLine(t, conn.lines); l != ": heartbeat" {
-		t.Fatalf("ligne=%q, veut le battement de cœur", l)
+		t.Fatalf("line=%q, want the heartbeat", l)
 	}
 }
 
@@ -186,16 +186,16 @@ func TestStreamReplaysAfterLastEventID(t *testing.T) {
 	defer conn.cancel()
 
 	if id, _ := nextEvent(t, conn.lines); id != "2" {
-		t.Fatalf("premier replay id=%q, veut 2", id)
+		t.Fatalf("first replay id=%q, want 2", id)
 	}
 	if id, _ := nextEvent(t, conn.lines); id != "3" {
-		t.Fatalf("second replay id=%q, veut 3", id)
+		t.Fatalf("second replay id=%q, want 3", id)
 	}
 
-	waitFor(t, func() bool { return bus.SubscriberCount() == 1 }, "abonnement après replay")
+	waitFor(t, func() bool { return bus.SubscriberCount() == 1 }, "subscription after replay")
 	publishTestEvents(bus, 1)
 	if id, data := nextEvent(t, conn.lines); id != "4" || !strings.Contains(data, `"message":"e1"`) {
-		t.Fatalf("événement en direct id=%q data=%s, veut id 4", id, data)
+		t.Fatalf("live event id=%q data=%s, want id 4", id, data)
 	}
 }
 
@@ -204,14 +204,14 @@ func TestStreamClientDisconnectReleasesSubscriber(t *testing.T) {
 	srv := httptest.NewServer(h)
 
 	conn := openStream(t, srv, "")
-	waitFor(t, func() bool { return bus.SubscriberCount() == 1 }, "abonnement du flux")
+	waitFor(t, func() bool { return bus.SubscriberCount() == 1 }, "stream subscription")
 
 	// Le client coupe : la requête est annulée et la réponse fermée.
 	conn.cancel()
 	_ = conn.resp.Body.Close()
 
 	// Le détachement se fait dans le defer du handler : il ne peut avoir lieu qu'une fois le handler sorti.
-	waitFor(t, func() bool { return bus.SubscriberCount() == 0 }, "détachement de l'abonné après déconnexion")
+	waitFor(t, func() bool { return bus.SubscriberCount() == 0 }, "subscriber detached after disconnection")
 
 	// srv.Close attend la fin des handlers actifs : il ne revient que si le flux a bien pris fin.
 	closed := make(chan struct{})
@@ -222,7 +222,7 @@ func TestStreamClientDisconnectReleasesSubscriber(t *testing.T) {
 	select {
 	case <-closed:
 	case <-time.After(lineTimeout):
-		t.Fatalf("le handler SSE ne se termine pas après déconnexion (fuite de goroutine)")
+		t.Fatalf("the SSE handler does not end after disconnection (goroutine leak)")
 	}
 }
 
@@ -233,9 +233,9 @@ func TestStreamManyConnectionsLeaveNoSubscriber(t *testing.T) {
 
 	for i := 0; i < 20; i++ {
 		conn := openStream(t, srv, "")
-		waitFor(t, func() bool { return bus.SubscriberCount() == 1 }, "abonnement du flux")
+		waitFor(t, func() bool { return bus.SubscriberCount() == 1 }, "stream subscription")
 		conn.cancel()
 		_ = conn.resp.Body.Close()
-		waitFor(t, func() bool { return bus.SubscriberCount() == 0 }, "détachement de l'abonné")
+		waitFor(t, func() bool { return bus.SubscriberCount() == 0 }, "subscriber detached")
 	}
 }

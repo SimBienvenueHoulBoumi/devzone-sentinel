@@ -26,13 +26,13 @@ func TestBusRecentNewestFirstAndCapacity(t *testing.T) {
 
 	got := b.Recent(10)
 	if len(got) != 3 {
-		t.Fatalf("len=%d, veut 3 (capacité)", len(got))
+		t.Fatalf("len=%d, want 3 (capacity)", len(got))
 	}
 	// Les deux plus anciens (1 et 2) ont été écrasés ; le plus récent (5) vient en tête.
 	wantIDs := []string{"5", "4", "3"}
 	for i, id := range wantIDs {
 		if got[i].ID != id {
-			t.Fatalf("Recent[%d].ID=%q, veut %q", i, got[i].ID, id)
+			t.Fatalf("Recent[%d].ID=%q, want %q", i, got[i].ID, id)
 		}
 	}
 }
@@ -43,10 +43,10 @@ func TestBusRecentRespectsLimit(t *testing.T) {
 		b.Publish(testEvent("x"))
 	}
 	if got := b.Recent(2); len(got) != 2 || got[0].ID != "5" {
-		t.Fatalf("Recent(2)=%+v, veut les deux plus récents", got)
+		t.Fatalf("Recent(2)=%+v, want the two newest", got)
 	}
 	if got := b.Recent(0); got == nil || len(got) != 0 {
-		t.Fatalf("Recent(0)=%+v, veut une liste vide non nulle", got)
+		t.Fatalf("Recent(0)=%+v, want a non-nil empty list", got)
 	}
 }
 
@@ -57,14 +57,14 @@ func TestBusPublishAssignsIDAndUTCTime(t *testing.T) {
 	got := b.Publish(Event{Source: "probe:nginx", Kind: KindInfo, Severity: SeverityWarning, Time: at, Message: "m"})
 
 	if got.ID == "" {
-		t.Fatalf("identifiant vide")
+		t.Fatalf("empty id")
 	}
 	if got.Time.Location() != time.UTC || !got.Time.Equal(time.Date(2026, 1, 1, 2, 0, 0, 0, time.UTC)) {
-		t.Fatalf("time=%v, veut 2026-01-01T02:00:00Z", got.Time)
+		t.Fatalf("time=%v, want 2026-01-01T02:00:00Z", got.Time)
 	}
 	// Sans date, l'horloge du bus est utilisée.
-	if none := b.Publish(testEvent("sans date")); !none.Time.Equal(fixedNow) {
-		t.Fatalf("time=%v, veut l'horloge du bus %v", none.Time, fixedNow)
+	if none := b.Publish(testEvent("without date")); !none.Time.Equal(fixedNow) {
+		t.Fatalf("time=%v, want the bus clock %v", none.Time, fixedNow)
 	}
 }
 
@@ -80,7 +80,7 @@ func TestBusSubscribeReceivesLiveEvents(t *testing.T) {
 			t.Fatalf("message=%q", e.Message)
 		}
 	case <-time.After(time.Second):
-		t.Fatalf("événement non reçu")
+		t.Fatalf("event not received")
 	}
 }
 
@@ -93,7 +93,7 @@ func TestBusSubscribeReplaysAfterLastID(t *testing.T) {
 	replay, ch, cancel := b.SubscribeFrom("2")
 	defer cancel()
 	if len(replay) != 2 || replay[0].ID != "3" || replay[1].ID != "4" {
-		t.Fatalf("replay=%+v, veut les identifiants 3 et 4 dans l'ordre", replay)
+		t.Fatalf("replay=%+v, want the ids 3 and 4 in order", replay)
 	}
 
 	// Le flux continue à partir du replay, sans trou ni doublon.
@@ -101,10 +101,10 @@ func TestBusSubscribeReplaysAfterLastID(t *testing.T) {
 	select {
 	case e := <-ch:
 		if e.ID != "5" {
-			t.Fatalf("premier événement en direct id=%s, veut 5", e.ID)
+			t.Fatalf("first live event id=%s, want 5", e.ID)
 		}
 	case <-time.After(time.Second):
-		t.Fatalf("événement en direct non reçu")
+		t.Fatalf("live event not received")
 	}
 }
 
@@ -114,7 +114,7 @@ func TestBusSubscribeIgnoresInvalidLastID(t *testing.T) {
 	for _, id := range []string{"", "abc", "-1"} {
 		replay, _, cancel := b.SubscribeFrom(id)
 		if len(replay) != 0 {
-			t.Fatalf("Last-Event-ID=%q: replay=%+v, veut vide", id, replay)
+			t.Fatalf("Last-Event-ID=%q: replay=%+v, want empty", id, replay)
 		}
 		cancel()
 	}
@@ -124,17 +124,17 @@ func TestBusCancelDetachesSubscriber(t *testing.T) {
 	b := newTestBus(10)
 	_, ch, cancel := b.SubscribeFrom("")
 	if n := b.SubscriberCount(); n != 1 {
-		t.Fatalf("abonnés=%d, veut 1", n)
+		t.Fatalf("subscribers=%d, want 1", n)
 	}
 	cancel()
 	// Un second appel ne doit ni paniquer ni fermer deux fois le canal.
 	cancel()
 
 	if n := b.SubscriberCount(); n != 0 {
-		t.Fatalf("abonnés=%d après annulation, veut 0", n)
+		t.Fatalf("subscribers=%d after cancellation, want 0", n)
 	}
 	if _, open := <-ch; open {
-		t.Fatalf("le canal devrait être fermé après annulation")
+		t.Fatalf("the channel should be closed after cancellation")
 	}
 }
 
@@ -154,11 +154,11 @@ func TestBusDropsSlowSubscriberWithoutBlocking(t *testing.T) {
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
-		t.Fatalf("Publish bloqué par un abonné lent")
+		t.Fatalf("Publish blocked by a slow subscriber")
 	}
 
 	if n := b.SubscriberCount(); n != 0 {
-		t.Fatalf("abonnés=%d, veut 0 (abonné lent coupé)", n)
+		t.Fatalf("subscribers=%d, want 0 (slow subscriber dropped)", n)
 	}
 	// Le flux est terminé : le client reconnecté utilisera Last-Event-ID.
 	drained := 0
@@ -166,6 +166,6 @@ func TestBusDropsSlowSubscriberWithoutBlocking(t *testing.T) {
 		drained++
 	}
 	if drained != subscriberBuffer {
-		t.Fatalf("événements reçus avant coupure=%d, veut %d", drained, subscriberBuffer)
+		t.Fatalf("events received before the drop=%d, want %d", drained, subscriberBuffer)
 	}
 }
