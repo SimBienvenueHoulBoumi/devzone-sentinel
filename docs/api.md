@@ -321,6 +321,7 @@ Réponse :
     "status": "connected",
     "lastSeen": "2026-12-17T10:00:30Z",
     "kubeVersion": "v1.31.0",
+    "agentVersion": "v0.30.0",
     "nodes": [
       {"name": "node-1", "ready": true}
     ],
@@ -423,7 +424,7 @@ Liaison WebSocket de l'agent, maintenue en permanence. **Sans SSO**, authentifi�
 
 - `profile` et `base` sont facultatifs et bornés (voir `GET /api/clusters`) ; hors bornes, le message ferme la liaison.
 - `health` (facultatif) : nœuds dont `MemoryPressure`, `DiskPressure` ou `PIDPressure` vaut `True`, conteneurs tués par manque de mémoire et pods évincés récents (32 entrées au plus par liste, message d'éviction de 200 caractères au plus ; au-delà, ou pour une autre condition, le message de vie est refusé). La console publie chaque fait une seule fois : le début et la fin d'une pression, chaque nouvel arrêt (`oom_kill`, gravité `critical`), chaque nouvelle éviction (`eviction`, `warning`). Au premier message de vie après son démarrage, elle ne republie pas un arrêt ou une éviction plus ancien que ce démarrage.
-- Un message dont le `type` n'est ni `heartbeat`, ni `inventory`, ni `bootstrap`, ni `remove-module`, ou mal formé, ferme la liaison (code WebSocket 1008).
+- Un message dont le `type` n'est ni `heartbeat`, ni `inventory`, ni `bootstrap`, ni `remove-module`, ni `upgrade`, ou mal formé, ferme la liaison (code WebSocket 1008).
 - Le serveur peut envoyer une **instruction signée** sur la même liaison, par exemple après `POST /api/clusters/{id}/audit` :
 
 ```json
@@ -438,10 +439,10 @@ Liaison WebSocket de l'agent, maintenue en permanence. **Sans SSO**, authentifi�
 }
 ```
 
-- Une instruction peut porter `params` (action `bootstrap` : `"modules=traefik,cert-manager"` ; action `remove-module` : `"module=harbor"`), une seule ligne de 1024 octets au plus.
+- Une instruction peut porter `params` (action `bootstrap` : `"modules=traefik,cert-manager"` ; action `remove-module` : `"module=harbor"` ; action `upgrade` : `"version=v0.30.0"`), une seule ligne de 1024 octets au plus.
 - La signature est Ed25519 (64 octets, base64url brut) sur la chaîne exacte `id\naction\nnonce\nissuedAt\nexpiresAt`, suivie de `\nparams` si `params` n'est pas vide (un saut de ligne entre chaque champ, dates RFC 3339 UTC telles qu'envoyées). L'agent vérifie la clé publique reçue à l'enregistrement, la liste fermée d'actions, une validité de 60 s au plus et l'unicité du nonce.
 - Pour l'action `inventory`, l'agent répond `{ "type": "inventory", "nonce": "<celui de l'instruction>", "inventory": { … } }`. Le nonce est à usage unique ; toute réponse inconnue, rejouée, expirée ou hors bornes ferme la liaison. La plateforme valide l'inventaire brut puis calcule elle-même les contrôles.
-- Pour l'action `bootstrap`, l'agent répond aussitôt `{ "type": "bootstrap", "nonce": "…", "accepted": true }`, ou `accepted: false` avec `error` parmi `not_allowed`, `invalid_modules`, `busy`. L'avancement suit ensuite dans `base`. L'action `remove-module` reçoit la même réponse, de type `remove-module`.
+- Pour l'action `bootstrap`, l'agent répond aussitôt `{ "type": "bootstrap", "nonce": "…", "accepted": true }`, ou `accepted: false` avec `error` parmi `not_allowed`, `invalid_modules`, `busy`. L'avancement suit ensuite dans `base`. L'action `remove-module` reçoit la même réponse, de type `remove-module`. L'action `upgrade` répond de même, de type `upgrade`, avec `error` parmi `not_allowed`, `invalid_version`, `failed` ; l'agent redémarre ensuite sur sa nouvelle version.
 - Sans message pendant 45 s, la liaison est fermée et le cluster devient `unreachable`.
 - Un événement `cluster` est publié à la première connexion, puis à chaque passage à l'état injoignable.
 - Chaque instruction envoyée publie un événement `cluster` de source `console` dans Activité : le cluster en sujet, l'action et l'auteur dans le message, l'heure de l'événement.
@@ -614,6 +615,32 @@ curl -X DELETE -H 'X-Auth-Request-Groups: superadmin' -H 'X-Auth-Request-User: a
 ```
 
 Limite : `POST` et `DELETE` partagent **10 écritures par minute**, au-delà 429.
+
+### Mises à jour : `/api/updates`
+
+Réservé à `superadmin` (sinon 403). Hors cluster, ou sans client Kubernetes : 503. Jamais d'office : l'installeur
+dépose les versions disponibles dans la ConfigMap `devzone-release` (clés `agent`, `sentinel`, `web`, au format
+`vX.Y.Z`), l'administrateur lance la mise à jour.
+
+`GET` renvoie les versions en service (images des déploiements `sentinel` et `sentinel-web`, version rapportée par
+chaque agent) et disponibles ; `update` n'est vrai que vers une version **plus récente** (un agent doit en plus être
+connecté) :
+
+```json
+{
+  "console": { "current": "v0.25.0", "available": "v0.26.0", "update": true },
+  "web": { "current": "v0.30.0", "available": "v0.30.0", "update": false },
+  "agents": [
+    { "clusterId": "7b2d…", "cluster": "lab-1", "connected": true, "current": "v0.29.0", "available": "v0.30.0", "update": true }
+  ],
+  "available": true
+}
+```
+
+`POST` lance la mise à jour et répond 202 `{ "agents": 1, "web": false, "console": true }` : instruction signée
+`upgrade` vers chaque agent en retard, puis image de l'interface, puis image de la console (même dépôt, nouveau tag),
+qui redémarre en dernier. Rien de plus récent : 409 `no_update`. Échec d'une mise à jour d'image : 502
+`update_failed`. Le lancement et chaque réponse d'agent sont publiés dans l'activité.
 
 ### Réglages : `/api/settings`
 

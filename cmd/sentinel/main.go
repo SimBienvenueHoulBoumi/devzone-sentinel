@@ -27,6 +27,7 @@ import (
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/repair"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/saturation"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/settings"
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/updates"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/watch"
 )
 
@@ -160,6 +161,24 @@ func main() {
 		// Autorité privée du certificat de la plateforme : publiée aux agents, son empreinte dans la commande.
 		WithPlatformCA(os.Getenv("PLATFORM_CA_FILE")).
 		WithAudit(auditSvc)
+	// Mises à jour à la demande (#220) : seulement dans le cluster, où vivent les déploiements de la console.
+	if ownNamespace != "" {
+		var upgrader updates.Upgrader
+		if auditSvc != nil {
+			upgrader = func(ctx context.Context, clusterID, actor, version string) error {
+				_, err := auditSvc.RequestUpgrade(ctx, clusterID, actor, version)
+				return err
+			}
+		}
+		handler = handler.WithUpdates(updates.NewService(client, updates.Options{
+			Namespace:         ownNamespace,
+			ReleaseConfigMap:  cfg.ReleaseConfigMap,
+			ConsoleDeployment: cfg.ConsoleDeployment,
+			ConsoleContainer:  cfg.ConsoleDeployment,
+			WebDeployment:     cfg.WebDeployment,
+			WebContainer:      cfg.WebDeployment,
+		}, clusterRegistry, upgrader, bus))
+	}
 	// En local sans registre, le cluster du kubeconfig compte comme connecté : la console s'ouvre (#99).
 	if outOfCluster && os.Getenv("CLUSTERS_CONFIGMAP") == "" {
 		handler = handler.WithLocalCluster()

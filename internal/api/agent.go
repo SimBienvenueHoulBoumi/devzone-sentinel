@@ -162,6 +162,11 @@ func (h *Handler) serveAgent(ctx context.Context, conn *websocket.Conn, cluster 
 				_ = conn.Close(websocket.StatusPolicyViolation, "invalid message")
 				return
 			}
+		case "upgrade":
+			if h.auditSvc == nil || !h.auditSvc.Enabled() || h.auditSvc.HandleUpgrade(cluster.ID, cluster.Name, data) != nil {
+				_ = conn.Close(websocket.StatusPolicyViolation, "invalid message")
+				return
+			}
 		default:
 			_ = conn.Close(websocket.StatusPolicyViolation, "invalid message")
 			return

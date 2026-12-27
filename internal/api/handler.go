@@ -14,6 +14,7 @@ import (
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/metrics"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/repair"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/settings"
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/updates"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/watch"
 )
 
@@ -43,6 +44,8 @@ type Handler struct {
 	registry *clusters.Registry
 	// auditSvc carries signed instructions and audit reports; when nil, its routes return 503.
 	auditSvc *audit.Service
+	// updatesSvc compare les versions et applique une mise à jour à la demande (#220) ; nil, /api/updates répond 503.
+	updatesSvc *updates.Service
 	// membersSvc porte la gestion des membres (Zitadel) ; nil, /api/members répond 503.
 	membersSvc *members.Service
 	// membersLimit limite les écritures de membres, toutes confondues.
@@ -97,6 +100,7 @@ func NewHandler(store *watch.Store, history *repair.History, links links.LinkSou
 	// Motif de sous-arbre : /api/deployments/{namespace}/{name} est découpé par handleDeploymentItem.
 	h.mux.HandleFunc("/api/deployments/", h.handleDeploymentItem)
 	h.mux.HandleFunc("/api/settings", h.handleSettings)
+	h.mux.HandleFunc("/api/updates", h.handleUpdates)
 	h.mux.HandleFunc("/api/members", h.handleMembers)
 	h.mux.HandleFunc("/api/members/", h.handleMemberItem)
 	h.mux.HandleFunc("/api/settings/status", h.handleSettingsStatus)
@@ -123,7 +127,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/healthz", "/api/me", "/api/links", "/api/apps", "/api/history", "/api/metrics", "/api/events", "/api/events/stream",
 		"/api/clusters", "/api/clusters/registrations", "/api/agents/register", "/api/agents/connect", "/api/agents/ca.crt", "/api/setup",
-		"/api/deployments", "/api/settings", "/api/settings/status", "/api/settings/secrets/gitlab-token", "/api/members":
+		"/api/deployments", "/api/settings", "/api/settings/status", "/api/settings/secrets/gitlab-token", "/api/members", "/api/updates":
 		h.mux.ServeHTTP(w, r)
 	default:
 		if strings.HasPrefix(r.URL.Path, "/api/deployments/") || strings.HasPrefix(r.URL.Path, "/api/clusters/") ||
