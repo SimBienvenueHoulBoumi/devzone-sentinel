@@ -4,14 +4,16 @@ import "time"
 
 // pairEnd associe le genre qui ouvre une alerte au genre qui la clôt.
 var pairEnd = map[Kind]Kind{
-	KindAppUnhealthy:    KindAppRecovered,
-	KindSaturationStart: KindSaturationEnd,
+	KindAppUnhealthy:      KindAppRecovered,
+	KindSaturationStart:   KindSaturationEnd,
+	KindNodePressureStart: KindNodePressureEnd,
 }
 
 // pairStart est l'inverse de pairEnd : de la fin vers le début.
 var pairStart = map[Kind]Kind{
-	KindAppRecovered:  KindAppUnhealthy,
-	KindSaturationEnd: KindSaturationStart,
+	KindAppRecovered:    KindAppUnhealthy,
+	KindSaturationEnd:   KindSaturationStart,
+	KindNodePressureEnd: KindNodePressureStart,
 }
 
 // openKey identifie une alerte ouverte : son genre de début et son sujet.
