@@ -54,6 +54,8 @@ type AgentInfo struct {
 	Profile *Profile
 	// Base : état du socle (#102), nil pour un agent sans bootstrap.
 	Base *Base
+	// Health : pression des nœuds, OOMKilled et évictions récents (#213), nil pour un agent qui ne les rapporte pas.
+	Health *Health
 }
 
 // Created est le résultat de la création d'un enregistrement. Token n'est renvoyé qu'ici, une seule fois.
@@ -85,6 +87,8 @@ type presence struct {
 	info     AgentInfo
 	// reported est le dernier état publié dans le journal d'événements ; vide avant tout événement.
 	reported string
+	// health : faits de santé déjà publiés (pression en cours, OOMKilled et évictions vus).
+	health healthState
 }
 
 // Registry tient le registre des clusters : enregistrements en attente, échange des jetons, présence des agents.
@@ -98,6 +102,8 @@ type Registry struct {
 
 	mu       sync.Mutex
 	presence map[string]*presence
+	// started : démarrage du registre ; borne les faits de santé publiés au premier battement d'un agent.
+	started time.Time
 }
 
 // NewRegistry crée le registre. bus peut être nil ; now est injectable pour que les tests avancent le temps.
@@ -108,7 +114,7 @@ func NewRegistry(store *Store, bus events.Publisher, log *slog.Logger, now func(
 	if now == nil {
 		now = time.Now
 	}
-	return &Registry{store: store, bus: bus, log: log, now: now, presence: map[string]*presence{}}
+	return &Registry{store: store, bus: bus, log: log, now: now, presence: map[string]*presence{}, started: now()}
 }
 
 // ValidateNameEnv contrôle le nom et l'environnement d'un enregistrement. Toute valeur hors règle donne ErrInvalid.
@@ -132,7 +138,7 @@ func ValidateAgentInfo(info AgentInfo) error {
 			return ErrInvalid
 		}
 	}
-	if !validProfile(info.Profile) || !validBase(info.Base) {
+	if !validProfile(info.Profile) || !validBase(info.Base) || !validHealth(info.Health) {
 		return ErrInvalid
 	}
 	return nil
@@ -283,6 +289,11 @@ func (r *Registry) Heartbeat(cluster Cluster, info AgentInfo) error {
 		p.reported = StatusConnected
 		r.publish(events.SourceAgent, events.SeverityInfo, cluster.Name,
 			fmt.Sprintf("cluster %q connected", cluster.Name))
+	}
+	if r.bus != nil {
+		for _, ev := range healthEvents(cluster.Name, &p.health, info.Health, r.started) {
+			r.bus.Publish(ev)
+		}
 	}
 	return nil
 }
