@@ -39,7 +39,7 @@ func TestAccessMatrix(t *testing.T) {
 		{name: "me other", path: "/api/me", header: "other", want: 200},
 		{name: "me malformed", path: "/api/me", header: " , , ", want: 200},
 		{name: "links portal", path: "/api/links", header: "portal", want: 200},
-		{name: "links legacy portail", path: "/api/links", header: "portail", want: 200},
+		{name: "links former portail", path: "/api/links", header: "portail", want: 403},
 		{name: "links superadmin", path: "/api/links", header: "superadmin", want: 200},
 		{name: "links other", path: "/api/links", header: "other", want: 403},
 		{name: "links missing", path: "/api/links", header: "", want: 403},
@@ -446,21 +446,5 @@ func TestNotFoundJSON(t *testing.T) {
 		if body["error"] != "not_found" {
 			t.Fatalf("path=%s error=%q", path, body["error"])
 		}
-	}
-}
-
-// Ancienne clé du rôle de la console : encore acceptée pendant la migration des accès.
-func TestMeAcceptsTheLegacyPortalRole(t *testing.T) {
-	handler := newHandler(t)
-	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
-	req.Header.Set("X-Groups", "portail")
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	var body map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatalf("invalid json: %v", err)
-	}
-	if body["canPortal"] != true || body["canSupervise"] != false {
-		t.Fatalf("flags=%v %v", body["canPortal"], body["canSupervise"])
 	}
 }
