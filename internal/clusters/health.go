@@ -95,7 +95,7 @@ func healthEvents(cluster string, st *healthState, h *Health, since time.Time) [
 		now[key] = true
 		if !st.pressure[key] {
 			out = append(out, events.Event{Source: events.SourceAgent, Kind: events.KindNodePressureStart,
-				Severity: events.SeverityWarning, Subject: cluster + "/" + p.Node,
+				Severity: events.SeverityWarning, Subject: cluster + "/" + key,
 				Message: fmt.Sprintf("node %s: %s", p.Node, p.Condition)})
 		}
 	}
@@ -103,7 +103,7 @@ func healthEvents(cluster string, st *healthState, h *Health, since time.Time) [
 		if !now[key] {
 			node, cond, _ := cut(key)
 			out = append(out, events.Event{Source: events.SourceAgent, Kind: events.KindNodePressureEnd,
-				Severity: events.SeverityInfo, Subject: cluster + "/" + node,
+				Severity: events.SeverityInfo, Subject: cluster + "/" + key,
 				Message: fmt.Sprintf("node %s: %s over", node, cond)})
 		}
 	}
