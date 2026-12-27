@@ -56,6 +56,12 @@ type Config struct {
 	ActivityRetentionDays int
 	// ActivityPruneInterval est la période du ménage de l'activité.
 	ActivityPruneInterval time.Duration
+	// ReleaseConfigMap : ConfigMap des versions disponibles, déposée par l'installeur (#220).
+	ReleaseConfigMap string
+	// ConsoleDeployment et WebDeployment : déploiements de la console et de son interface ; leur conteneur porte le
+	// même nom (manifeste devzonectl console install).
+	ConsoleDeployment string
+	WebDeployment     string
 	// AgentSigningKeyFile is the file holding the Ed25519 seed (base64url) for signed instructions; empty disables them.
 	AgentSigningKeyFile string
 }
@@ -82,6 +88,9 @@ func Load() (Config, error) {
 		DeployRoles:           []string{"portal"},
 		DeployDomain:          "devzone.internal",
 		ClusterName:           "devzone",
+		ReleaseConfigMap:      "devzone-release",
+		ConsoleDeployment:     "sentinel",
+		WebDeployment:         "sentinel-web",
 	}
 
 	var err error
@@ -99,6 +108,15 @@ func Load() (Config, error) {
 	}
 	if cfg.DryRun, err = boolEnv("DRY_RUN", cfg.DryRun); err != nil {
 		return Config{}, err
+	}
+	if v := os.Getenv("RELEASE_CONFIGMAP"); v != "" {
+		cfg.ReleaseConfigMap = v
+	}
+	if v := os.Getenv("CONSOLE_DEPLOYMENT"); v != "" {
+		cfg.ConsoleDeployment = v
+	}
+	if v := os.Getenv("WEB_DEPLOYMENT"); v != "" {
+		cfg.WebDeployment = v
 	}
 	if v := os.Getenv("LISTEN_ADDR"); v != "" {
 		cfg.ListenAddr = v

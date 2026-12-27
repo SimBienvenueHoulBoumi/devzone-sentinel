@@ -78,6 +78,8 @@ type View struct {
 	Profile *Profile `json:"profile"`
 	// Base : état du socle rapporté par l'agent (#102), null tant qu'il n'est pas connu.
 	Base *Base `json:"base"`
+	// AgentVersion : version rapportée par l'agent (#220), vide tant qu'il ne s'est pas connecté.
+	AgentVersion string `json:"agentVersion,omitempty"`
 }
 
 // presence est l'état d'un agent gardé en mémoire : il ne survit pas au redémarrage, les agents se reconnectent.
@@ -344,6 +346,7 @@ func (r *Registry) List(ctx context.Context) ([]View, error) {
 		if p := r.presence[c.ID]; p != nil {
 			v.Status = statusAt(p, now)
 			v.KubeVersion = p.info.KubeVersion
+			v.AgentVersion = p.info.AgentVersion
 			v.Profile = p.info.Profile
 			v.Base = p.info.Base
 			if p.info.Nodes != nil {
