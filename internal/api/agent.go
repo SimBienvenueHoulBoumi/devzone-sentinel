@@ -41,6 +41,8 @@ type heartbeatBody struct {
 	Profile *clusters.Profile `json:"profile"`
 	// Base is the state of the devzone base: opt-in, bootstrap phase, modules (devzone-agent #29).
 	Base *clusters.Base `json:"base"`
+	// Health is the node pressure, OOM kills and evictions of the cluster (devzone-agent #217).
+	Health *clusters.Health `json:"health"`
 }
 
 // handleAgentRegister exchanges a registration token for the cluster identity. Without SSO, the token is authoritative.
@@ -140,7 +142,7 @@ func (h *Handler) serveAgent(ctx context.Context, conn *websocket.Conn, cluster 
 				_ = conn.Close(websocket.StatusPolicyViolation, "invalid message")
 				return
 			}
-			info := clusters.AgentInfo{KubeVersion: hb.KubeVersion, AgentVersion: hb.AgentVersion, Nodes: hb.Nodes, Profile: hb.Profile, Base: hb.Base}
+			info := clusters.AgentInfo{KubeVersion: hb.KubeVersion, AgentVersion: hb.AgentVersion, Nodes: hb.Nodes, Profile: hb.Profile, Base: hb.Base, Health: hb.Health}
 			if err := h.registry.Heartbeat(cluster, info); err != nil {
 				_ = conn.Close(websocket.StatusPolicyViolation, "invalid message")
 				return

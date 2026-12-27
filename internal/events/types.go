@@ -33,6 +33,12 @@ const (
 	// KindCluster couvre le registre des clusters : enregistrement, connexion et injoignabilité d'un agent.
 	// Comme KindDeployment et KindSettings, il n'est pas accepté par POST /api/events.
 	KindCluster Kind = "cluster"
+	// Santé rapportée par l'agent (devzone-agent #217) : début et fin de pression d'un nœud (mémoire, disque, PID),
+	// conteneur tué par manque de mémoire, pod évincé. Émis par la console seule, refusés par POST /api/events.
+	KindNodePressureStart Kind = "node_pressure_start"
+	KindNodePressureEnd   Kind = "node_pressure_end"
+	KindOOMKill           Kind = "oom_kill"
+	KindEviction          Kind = "eviction"
 )
 
 // Severity classe la gravité d'un événement pour l'affichage.
