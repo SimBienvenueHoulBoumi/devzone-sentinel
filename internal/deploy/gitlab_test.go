@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	testToken   = "jeton-factice-de-test-aaaa"
+	testToken   = "dummy-test-token-value-aaa"
 	testProject = "devzone/apps"
 	testPath    = "apps/devzone-apps/shop-api/values.yaml"
 )
@@ -49,12 +49,12 @@ func (f *fakeGitLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	wantPrefix := "/api/v4/projects/devzone%2Fapps/repository/"
 	if !strings.HasPrefix(r.URL.EscapedPath(), wantPrefix) {
-		f.t.Errorf("chemin inattendu : %s", r.URL.EscapedPath())
+		f.t.Errorf("chemin inattendu: %s", r.URL.EscapedPath())
 	}
 	switch {
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.EscapedPath(), wantPrefix+"files/"):
 		if r.URL.Query().Get("ref") != "main" {
-			f.t.Errorf("ref attendu main, reçu %q", r.URL.Query().Get("ref"))
+			f.t.Errorf("ref main expected, got %q", r.URL.Query().Get("ref"))
 		}
 		if f.existing == nil {
 			w.WriteHeader(http.StatusNotFound)
@@ -67,7 +67,7 @@ func (f *fakeGitLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && r.URL.EscapedPath() == wantPrefix+"commits":
 		var c gitlabCommit
 		if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
-			f.t.Errorf("corps de commit invalide : %v", err)
+			f.t.Errorf("invalid commit body: %v", err)
 		}
 		f.commits = append(f.commits, c)
 		if f.commitStatus != 0 {
@@ -91,17 +91,17 @@ func TestGitLabPutFileCreate(t *testing.T) {
 		t.Fatalf("PutFile: %v", err)
 	}
 	if !created {
-		t.Error("created = false, attendu true pour un fichier absent")
+		t.Error("created = false, want true for a missing file")
 	}
 	if len(fake.commits) != 1 {
-		t.Fatalf("commits = %d, attendu 1", len(fake.commits))
+		t.Fatalf("commits = %d, want 1", len(fake.commits))
 	}
 	c := fake.commits[0]
 	if c.Branch != "main" || c.CommitMessage != "deploy(devzone-apps/shop-api): x" || c.AuthorName != "alice" {
-		t.Errorf("commit inattendu : %+v", c)
+		t.Errorf("commit inattendu: %+v", c)
 	}
 	if len(c.Actions) != 1 || c.Actions[0].Action != "create" || c.Actions[0].FilePath != testPath || c.Actions[0].Content != "image: x\n" {
-		t.Errorf("action inattendue : %+v", c.Actions)
+		t.Errorf("action inattendue: %+v", c.Actions)
 	}
 }
 
@@ -115,10 +115,10 @@ func TestGitLabPutFileUpdate(t *testing.T) {
 		t.Fatalf("PutFile: %v", err)
 	}
 	if created {
-		t.Error("created = true, attendu false pour une mise à jour")
+		t.Error("created = true, want false for an update")
 	}
 	if len(fake.commits) != 1 || fake.commits[0].Actions[0].Action != "update" {
-		t.Fatalf("action attendue update, commits = %+v", fake.commits)
+		t.Fatalf("update action expected, commits = %+v", fake.commits)
 	}
 }
 
@@ -132,10 +132,10 @@ func TestGitLabPutFileUnchangedSkipsCommit(t *testing.T) {
 		t.Fatalf("PutFile: %v", err)
 	}
 	if created {
-		t.Error("created = true, attendu false")
+		t.Error("created = true, want false")
 	}
 	if len(fake.commits) != 0 {
-		t.Errorf("un contenu identique ne doit produire aucun commit, reçu %d", len(fake.commits))
+		t.Errorf("an identical content must produce no commit, got %d", len(fake.commits))
 	}
 }
 
@@ -148,7 +148,7 @@ func TestGitLabDeleteFile(t *testing.T) {
 		t.Fatalf("DeleteFile: %v", err)
 	}
 	if len(fake.commits) != 1 || fake.commits[0].Actions[0].Action != "delete" {
-		t.Fatalf("action attendue delete, commits = %+v", fake.commits)
+		t.Fatalf("delete action expected, commits = %+v", fake.commits)
 	}
 }
 
@@ -159,25 +159,25 @@ func TestGitLabDeleteMissingFile(t *testing.T) {
 
 	err := newTestGitLab(t, srv).DeleteFile(context.Background(), testPath, "m", "a")
 	if !errors.Is(err, ErrNotFound) {
-		t.Fatalf("err = %v, attendu ErrNotFound", err)
+		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
 	if len(fake.commits) != 0 {
-		t.Errorf("aucun commit attendu pour un fichier absent")
+		t.Errorf("no commit expected for a missing file")
 	}
 }
 
 func TestGitLabServerErrorIsGeneric(t *testing.T) {
-	const internal = "détail interne GitLab : table projet 42"
+	const internal = "GitLab internal detail: project table 42"
 	fake := &fakeGitLab{t: t, commitStatus: http.StatusInternalServerError, commitBody: internal}
 	srv := httptest.NewServer(fake)
 	defer srv.Close()
 
 	_, err := newTestGitLab(t, srv).PutFile(context.Background(), testPath, []byte("x"), "m", "a")
 	if !errors.Is(err, ErrGitLab) {
-		t.Fatalf("err = %v, attendu ErrGitLab", err)
+		t.Fatalf("err = %v, want ErrGitLab", err)
 	}
 	if strings.Contains(err.Error(), internal) {
-		t.Errorf("le détail interne ne doit pas remonter : %q", err.Error())
+		t.Errorf("the internal detail must not leak: %q", err.Error())
 	}
 }
 
@@ -189,17 +189,17 @@ func TestGitLabMissingTokenIsUnavailable(t *testing.T) {
 	client := NewGitLab(srv.URL, testProject, filepath.Join(t.TempDir(), "absent"))
 	_, err := client.PutFile(context.Background(), testPath, []byte("x"), "m", "a")
 	if !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("err = %v, attendu ErrUnavailable", err)
+		t.Fatalf("err = %v, want ErrUnavailable", err)
 	}
 	if fake.badToken {
-		t.Error("aucune requête ne doit partir sans jeton")
+		t.Error("no request must be sent without token")
 	}
 }
 
 func TestGitLabNotConfiguredIsUnavailable(t *testing.T) {
 	client := NewGitLab("", "", "")
 	if _, err := client.PutFile(context.Background(), testPath, []byte("x"), "m", "a"); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("err = %v, attendu ErrUnavailable", err)
+		t.Fatalf("err = %v, want ErrUnavailable", err)
 	}
 }
 
@@ -210,9 +210,9 @@ func TestGitLabErrorNeverContainsToken(t *testing.T) {
 
 	_, err := newTestGitLab(t, srv).PutFile(context.Background(), testPath, []byte("y"), "m", "a")
 	if err == nil {
-		t.Fatal("erreur attendue")
+		t.Fatal("error expected")
 	}
 	if strings.Contains(err.Error(), testToken) {
-		t.Errorf("le jeton ne doit jamais apparaître dans une erreur : %q", err.Error())
+		t.Errorf("the token must never appear in an error: %q", err.Error())
 	}
 }

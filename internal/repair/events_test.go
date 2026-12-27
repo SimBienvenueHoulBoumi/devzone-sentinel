@@ -58,7 +58,7 @@ func TestRepairPublishesSuccessfulRestart(t *testing.T) {
 
 	got := pub.all()
 	if len(got) != 1 || got[0].Kind != events.KindRepair || got[0].Severity != events.SeverityInfo {
-		t.Fatalf("événements=%+v, veut un repair info", got)
+		t.Fatalf("events=%+v, want a repair info", got)
 	}
 	if got[0].Subject != "shop/api" || got[0].Source != events.SourceSentinel {
 		t.Fatalf("sujet/source=%q/%q", got[0].Subject, got[0].Source)
@@ -73,7 +73,7 @@ func TestRepairPublishesFailedRestartAsWarning(t *testing.T) {
 
 	got := pub.all()
 	if len(got) != 1 || got[0].Severity != events.SeverityWarning || !strings.Contains(got[0].Message, "forbidden") {
-		t.Fatalf("événements=%+v, veut un repair warning portant l'erreur", got)
+		t.Fatalf("events=%+v, want a repair warning carrying the error", got)
 	}
 }
 
@@ -86,10 +86,10 @@ func TestRepairPublishesDryRunAsInfo(t *testing.T) {
 
 	got := pub.all()
 	if rest.count() != 0 {
-		t.Fatalf("redémarrage appelé en dry-run")
+		t.Fatalf("restart called in dry-run")
 	}
 	if len(got) != 1 || got[0].Kind != events.KindRepair || got[0].Severity != events.SeverityInfo {
-		t.Fatalf("événements=%+v, veut un repair info (dry-run)", got)
+		t.Fatalf("events=%+v, want a repair info (dry-run)", got)
 	}
 }
 
@@ -105,10 +105,10 @@ func TestRepairPublishesGiveUpAsWarning(t *testing.T) {
 
 	got := pub.all()
 	if rest.count() != 0 {
-		t.Fatalf("redémarrage appelé après abandon")
+		t.Fatalf("restart called after giving up")
 	}
 	if len(got) != 1 || got[0].Severity != events.SeverityWarning || !strings.Contains(got[0].Message, "given up") {
-		t.Fatalf("événements=%+v, veut un repair warning « abandonnée »", got)
+		t.Fatalf("events=%+v, want a repair warning \"given up\"", got)
 	}
 }
 
@@ -120,6 +120,6 @@ func TestRepairWithoutPublisherDoesNotPanic(t *testing.T) {
 
 	r.handle(context.Background(), crashedState(r.now()))
 	if rest.count() != 1 {
-		t.Fatalf("redémarrage=%d, veut 1", rest.count())
+		t.Fatalf("restart=%d, want 1", rest.count())
 	}
 }

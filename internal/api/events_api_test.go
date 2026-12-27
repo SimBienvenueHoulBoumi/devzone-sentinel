@@ -74,9 +74,9 @@ func TestEventsAccessMatrix(t *testing.T) {
 	}{
 		{name: "superadmin", groups: "superadmin", want: 200},
 		{name: "superadmin parmi d'autres", groups: "portail, superadmin", want: 200},
-		{name: "portail seul", groups: "portail", want: 403},
+		{name: "portal only", groups: "portail", want: 403},
 		{name: "autre groupe", groups: "other", want: 403},
-		{name: "aucun groupe", groups: "", want: 403},
+		{name: "no group", groups: "", want: 403},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -101,13 +101,13 @@ func TestEventsNewestFirstAndDefaultLimit(t *testing.T) {
 		t.Fatalf("json invalide: %v", err)
 	}
 	if len(got) != 100 {
-		t.Fatalf("len=%d, veut 100 (défaut)", len(got))
+		t.Fatalf("len=%d, want 100 (default)", len(got))
 	}
 	if got[0].Message != "e150" || got[99].Message != "e51" {
-		t.Fatalf("ordre: premier=%q dernier=%q, veut e150 puis e51", got[0].Message, got[99].Message)
+		t.Fatalf("order: first=%q last=%q, want e150 then e51", got[0].Message, got[99].Message)
 	}
 	if got[0].Time.Location() != time.UTC || got[0].Source != events.SourceSentinel {
-		t.Fatalf("événement mal formé: %+v", got[0])
+		t.Fatalf("malformed event: %+v", got[0])
 	}
 }
 
@@ -133,7 +133,7 @@ func TestEventsLimitBoundedAndInvalidIgnored(t *testing.T) {
 				t.Fatalf("json invalide: %v", err)
 			}
 			if len(got) != tt.want {
-				t.Fatalf("len=%d, veut %d", len(got), tt.want)
+				t.Fatalf("len=%d, want %d", len(got), tt.want)
 			}
 		})
 	}
@@ -143,13 +143,13 @@ func TestEventsEmptyEncodesAsArray(t *testing.T) {
 	h, _ := newEventsHandler(t, "")
 	rec := doEvents(h, "", "superadmin")
 	if strings.TrimSpace(rec.Body.String()) != "[]" {
-		t.Fatalf("body=%q, veut []", rec.Body.String())
+		t.Fatalf("body=%q, want []", rec.Body.String())
 	}
 
 	// Sans bus branché, la liste est aussi vide plutôt qu'en erreur.
 	bare := NewHandler(watch.NewStore(), repair.NewHistory(10), fakeLinks{}, "X-Groups")
 	if rec := doEvents(bare, "", "superadmin"); strings.TrimSpace(rec.Body.String()) != "[]" {
-		t.Fatalf("sans bus: body=%q, veut []", rec.Body.String())
+		t.Fatalf("without bus: body=%q, want []", rec.Body.String())
 	}
 }
 
@@ -160,7 +160,7 @@ func TestEventsRejectsUnsupportedMethod(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("status=%d, veut 405", rec.Code)
+		t.Fatalf("status=%d, want 405", rec.Code)
 	}
 	if got := rec.Header().Get("Allow"); got != "GET, POST" {
 		t.Fatalf("Allow=%q", got)

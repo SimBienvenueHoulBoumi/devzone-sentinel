@@ -27,7 +27,7 @@ func TestCheckCauses(t *testing.T) {
 		want string
 	}{
 		{
-			name: "certificat non reconnu",
+			name: "certificate not trusted",
 			run: func(t *testing.T) CheckResult {
 				// Certificat auto-signé : l'autorité n'est pas dans les racines de confiance.
 				srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -39,7 +39,7 @@ func TestCheckCauses(t *testing.T) {
 			want: msgTLS,
 		},
 		{
-			name: "hôte inexistant",
+			name: "unknown host",
 			run: func(t *testing.T) CheckResult {
 				// Le domaine .invalid reste réservé : aucune résolution DNS ne doit aboutir.
 				return newFixture(t).svc.checkRegistry(ctx, "https://harbor.devzone.invalid")
@@ -47,7 +47,7 @@ func TestCheckCauses(t *testing.T) {
 			want: msgDNS,
 		},
 		{
-			name: "délai dépassé",
+			name: "timeout",
 			run: func(t *testing.T) CheckResult {
 				release := make(chan struct{})
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -63,14 +63,14 @@ func TestCheckCauses(t *testing.T) {
 			want: msgTimeout,
 		},
 		{
-			name: "401 du service",
+			name: "401 from the service",
 			run: func(t *testing.T) CheckResult {
 				return serveStatus(t, http.StatusUnauthorized)
 			},
 			want: msgAuth,
 		},
 		{
-			name: "403 du service",
+			name: "403 from the service",
 			run: func(t *testing.T) CheckResult {
 				return serveStatus(t, http.StatusForbidden)
 			},
@@ -103,7 +103,7 @@ func TestCheckCauses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			res := tc.run(t)
 			if res.OK || res.Message != tc.want {
-				t.Fatalf("résultat = %+v, attendu échec « %s »", res, tc.want)
+				t.Fatalf("result = %+v, want failure %q", res, tc.want)
 			}
 		})
 	}
@@ -125,24 +125,24 @@ func TestCheckArgoForbiddenThenNotFound(t *testing.T) {
 	f.svc.dyn = dyn
 
 	if res := f.svc.checkArgo(context.Background()); res.Message != msgArgoDroit {
-		t.Fatalf("premier appel = %+v, attendu droits insuffisants", res)
+		t.Fatalf("first call = %+v, want not allowed", res)
 	}
 	if res := f.svc.checkArgo(context.Background()); res.Message != msgArgoAbsent {
-		t.Fatalf("second appel = %+v, attendu socle absent", res)
+		t.Fatalf("second call = %+v, want base absent", res)
 	}
 }
 
 // TestClassifyStatusError vérifie la lecture du statut GitLab par errors.As, y compris à travers un enrobage.
 func TestClassifyStatusError(t *testing.T) {
 	if got := classifyError(&deploy.StatusError{Code: http.StatusUnauthorized}); got != causeAuth {
-		t.Fatalf("401 GitLab = %v, attendu causeAuth", got)
+		t.Fatalf("401 GitLab = %v, want causeAuth", got)
 	}
 	wrapped := errors.Join(errors.New("contexte"), &deploy.StatusError{Code: http.StatusForbidden})
 	if got := classifyError(wrapped); got != causeAuth {
-		t.Fatalf("403 GitLab enrobé = %v, attendu causeAuth", got)
+		t.Fatalf("wrapped 403 GitLab = %v, want causeAuth", got)
 	}
 	if got := classifyError(&deploy.StatusError{Code: http.StatusBadGateway}); got != causeOther {
-		t.Fatalf("502 GitLab = %v, attendu causeOther", got)
+		t.Fatalf("502 GitLab = %v, want causeOther", got)
 	}
 }
 

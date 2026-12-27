@@ -28,7 +28,7 @@ import (
 
 const (
 	// testToken est un faux jeton : il doit être absent de toute réponse et de tout journal.
-	testToken = "jeton-factice-de-test-aaaa"
+	testToken = "dummy-test-token-value-aaa"
 	testNS    = "devzone"
 )
 
@@ -84,7 +84,7 @@ func (f *fakeGit) ProbeBranch(context.Context) error { return f.probeErr }
 
 func (f *fakeGit) TokenExpiry(context.Context) (*time.Time, error) {
 	if f.expiry == nil {
-		return nil, errors.New("pas d'expiration")
+		return nil, errors.New("no expiry")
 	}
 	return f.expiry, nil
 }
@@ -154,17 +154,17 @@ func TestUpdateWritesConfigMap(t *testing.T) {
 	}
 	cm, _ := f.client.CoreV1().ConfigMaps(testNS).Get(context.Background(), ConfigMapName, metav1.GetOptions{})
 	if cm.Data[KeyGitOpsBranch] != "release" {
-		t.Fatalf("ConfigMap non écrite : %q", cm.Data[KeyGitOpsBranch])
+		t.Fatalf("ConfigMap not written: %q", cm.Data[KeyGitOpsBranch])
 	}
 	if got := f.store.Snapshot().Settings.GitOps.Branch; got != "release" {
-		t.Fatalf("magasin : branche = %q", got)
+		t.Fatalf("magasin: branche = %q", got)
 	}
 	evs := f.bus.all()
 	if len(evs) != 1 || evs[0].Kind != events.KindSettings || evs[0].Source != events.SourceConsole {
-		t.Fatalf("événement inattendu : %+v", evs)
+		t.Fatalf("unexpected event: %+v", evs)
 	}
 	if !strings.Contains(evs[0].Message, KeyGitOpsBranch) || !strings.Contains(evs[0].Message, "alice") {
-		t.Fatalf("message sans champ ni auteur : %q", evs[0].Message)
+		t.Fatalf("message without field or actor: %q", evs[0].Message)
 	}
 }
 
@@ -173,17 +173,17 @@ func TestUpdateRejectsInvalidWithoutWriting(t *testing.T) {
 	f := newFixture(t)
 	fields, err := f.svc.Update(context.Background(), "alice", map[string]string{KeyRepairMode: "apply"})
 	if err != nil {
-		t.Fatalf("erreur inattendue : %v", err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 	if len(fields) != 1 || fields[0].Field != KeyRepairMode {
 		t.Fatalf("champs = %v", fields)
 	}
 	cm, _ := f.client.CoreV1().ConfigMaps(testNS).Get(context.Background(), ConfigMapName, metav1.GetOptions{})
 	if cm.Data[KeyRepairMode] != ModeDryRun {
-		t.Fatal("la ConfigMap a été modifiée malgré une validation en échec")
+		t.Fatal("the ConfigMap changed despite a failed validation")
 	}
 	if len(f.bus.all()) != 0 {
-		t.Fatal("un événement a été publié pour une écriture refusée")
+		t.Fatal("an event was published for a refused write")
 	}
 }
 
@@ -195,10 +195,10 @@ func TestUpdateConflict(t *testing.T) {
 	})
 	_, err := f.svc.Update(context.Background(), "alice", map[string]string{KeyRepairMode: ModeActive})
 	if !errors.Is(err, ErrConflict) {
-		t.Fatalf("erreur = %v, attendu ErrConflict", err)
+		t.Fatalf("error = %v, want ErrConflict", err)
 	}
 	if f.store.Snapshot().Settings.Repair.Mode != ModeDryRun {
-		t.Fatal("le magasin a changé malgré le conflit")
+		t.Fatal("the store changed despite the conflict")
 	}
 }
 
@@ -207,7 +207,7 @@ func TestUpdateWithoutConfigMap(t *testing.T) {
 	f := newFixture(t, testSecret())
 	_, err := f.svc.Update(context.Background(), "alice", map[string]string{KeyRepairMode: ModeActive})
 	if !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("erreur = %v, attendu ErrUnavailable", err)
+		t.Fatalf("error = %v, want ErrUnavailable", err)
 	}
 }
 
@@ -226,20 +226,20 @@ func TestSetTokenWritesSecretWithoutLeak(t *testing.T) {
 	}
 	sec, _ := f.client.CoreV1().Secrets(testNS).Get(context.Background(), SecretName, metav1.GetOptions{})
 	if string(sec.Data[TokenKey]) != testToken {
-		t.Fatal("jeton absent du Secret")
+		t.Fatal("token missing from the Secret")
 	}
 	if f.store.Token() != testToken {
-		t.Fatal("jeton absent du magasin")
+		t.Fatal("token missing from the store")
 	}
 	if strings.Contains(f.logs.String(), testToken) {
-		t.Fatal("le jeton apparaît dans les journaux")
+		t.Fatal("the token appears in the logs")
 	}
 	for _, e := range f.bus.all() {
 		if strings.Contains(e.Message, testToken) || strings.Contains(e.Subject, testToken) {
-			t.Fatal("le jeton apparaît dans un événement")
+			t.Fatal("the token appears in an event")
 		}
 		if e.Kind != events.KindSettings {
-			t.Fatalf("kind = %q, attendu settings", e.Kind)
+			t.Fatalf("kind = %q, want settings", e.Kind)
 		}
 	}
 }
@@ -249,13 +249,13 @@ func TestSetTokenValidation(t *testing.T) {
 	f := newFixture(t)
 	_, fields, err := f.svc.SetToken(context.Background(), "bob", "trop-court")
 	if err != nil {
-		t.Fatalf("erreur inattendue : %v", err)
+		t.Fatalf("unexpected error: %v", err)
 	}
 	if len(fields) != 1 || fields[0].Field != "value" {
 		t.Fatalf("champs = %v", fields)
 	}
 	if f.store.Snapshot().TokenPresent {
-		t.Fatal("un jeton invalide a été retenu")
+		t.Fatal("an invalid token was kept")
 	}
 }
 
@@ -267,7 +267,7 @@ func TestSetTokenConflict(t *testing.T) {
 	})
 	_, _, err := f.svc.SetToken(context.Background(), "bob", testToken)
 	if !errors.Is(err, ErrConflict) {
-		t.Fatalf("erreur = %v, attendu ErrConflict", err)
+		t.Fatalf("error = %v, want ErrConflict", err)
 	}
 }
 
@@ -282,10 +282,10 @@ func TestViewMasksToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(raw), testToken) {
-		t.Fatalf("la vue expose le jeton : %s", raw)
+		t.Fatalf("the view exposes the token: %s", raw)
 	}
 	if !strings.Contains(string(raw), `"present":true`) {
-		t.Fatalf("présence du jeton absente de la vue : %s", raw)
+		t.Fatalf("token presence missing from the view: %s", raw)
 	}
 }
 
@@ -318,9 +318,9 @@ func TestHotReloadDryRun(t *testing.T) {
 	if _, err := f.client.CoreV1().Secrets(testNS).Update(ctx, sec, metav1.UpdateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool { return f.store.Token() == testToken }, "rotation du jeton")
+	waitFor(t, func() bool { return f.store.Token() == testToken }, "token rotation")
 	if strings.Contains(f.logs.String(), testToken) {
-		t.Fatal("le jeton apparaît dans les journaux pendant le rechargement")
+		t.Fatal("the token appears in the logs during the reload")
 	}
 }
 
@@ -334,7 +334,7 @@ func waitFor(t *testing.T, cond func() bool, what string) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatalf("délai dépassé : %s", what)
+	t.Fatalf("timeout: %s", what)
 }
 
 // appSetObject renvoie l'ApplicationSet « applications » du namespace de test.
@@ -350,7 +350,7 @@ func appSetObject() *unstructured.Unstructured {
 func TestStatusAllOK(t *testing.T) {
 	harbor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v2.0/ping" {
-			t.Errorf("chemin inattendu : %s", r.URL.Path)
+			t.Errorf("chemin inattendu: %s", r.URL.Path)
 		}
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("Pong"))
@@ -370,11 +370,11 @@ func TestStatusAllOK(t *testing.T) {
 	st := f.svc.Status(context.Background())
 	for name, c := range map[string]CheckResult{"cluster": st.Cluster, "gitops": st.GitOps, "registry": st.Registry, "argocd": st.ArgoCD} {
 		if !c.OK {
-			t.Fatalf("%s en échec : %s", name, c.Message)
+			t.Fatalf("%s failed: %s", name, c.Message)
 		}
 	}
 	if strings.Contains(f.logs.String(), testToken) {
-		t.Fatal("le jeton apparaît dans les journaux du contrôle")
+		t.Fatal("the token appears in the logs of the check")
 	}
 }
 
@@ -438,11 +438,11 @@ func TestHotReloadActivityRetention(t *testing.T) {
 		}
 	}
 	update("30")
-	waitFor(t, func() bool { return f.store.Snapshot().Settings.Activity.RetentionDays == 30 }, "délai à 30 jours")
+	waitFor(t, func() bool { return f.store.Snapshot().Settings.Activity.RetentionDays == 30 }, "retention at 30 days")
 
 	update("abc")
-	waitFor(t, func() bool { return strings.Contains(f.logs.String(), KeyActivityRetention) }, "avertissement de valeur invalide")
+	waitFor(t, func() bool { return strings.Contains(f.logs.String(), KeyActivityRetention) }, "invalid value warning")
 	if got := f.store.Snapshot().Settings.Activity.RetentionDays; got != 30 {
-		t.Fatalf("RetentionDays = %d après une valeur invalide, want 30", got)
+		t.Fatalf("RetentionDays = %d after an invalid value, want 30", got)
 	}
 }

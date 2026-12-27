@@ -39,7 +39,7 @@ func newIngressRouteLister(t *testing.T, objs ...*unstructured.Unstructured) cac
 	idx := cache.NewIndexer(cache.MetaNamespaceKeyFunc, cache.Indexers{})
 	for _, o := range objs {
 		if err := idx.Add(o); err != nil {
-			t.Fatalf("ajout de %s: %v", o.GetName(), err)
+			t.Fatalf("add %s: %v", o.GetName(), err)
 		}
 	}
 	return cache.NewGenericLister(idx, IngressRouteGVR.GroupResource())
@@ -51,13 +51,13 @@ func TestHostFromMatch(t *testing.T) {
 		match string
 		want  string
 	}{
-		{name: "Host seul", match: "Host(`app.example.com`)", want: "app.example.com"},
-		{name: "avec &&", match: "Host(`app.example.com`) && PathPrefix(`/x`)", want: "app.example.com"},
-		{name: "plusieurs hôtes, le premier", match: "Host(`a.example.com`, `b.example.com`)", want: "a.example.com"},
-		{name: "plusieurs règles Host, la première", match: "Host(`a.example.com`) || Host(`b.example.com`)", want: "a.example.com"},
+		{name: "Host only", match: "Host(`app.example.com`)", want: "app.example.com"},
+		{name: "with &&", match: "Host(`app.example.com`) && PathPrefix(`/x`)", want: "app.example.com"},
+		{name: "several hosts, the first", match: "Host(`a.example.com`, `b.example.com`)", want: "a.example.com"},
+		{name: "several Host rules, the first", match: "Host(`a.example.com`) || Host(`b.example.com`)", want: "a.example.com"},
 		{name: "absent", match: "PathPrefix(`/x`)", want: ""},
-		{name: "HostRegexp non retenu", match: "HostRegexp(`{sub:.+}.example.com`)", want: ""},
-		{name: "vide", match: "", want: ""},
+		{name: "HostRegexp not kept", match: "HostRegexp(`{sub:.+}.example.com`)", want: ""},
+		{name: "empty", match: "", want: ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -72,7 +72,7 @@ func TestIngressRouteLinkSource(t *testing.T) {
 	enabled := map[string]string{
 		"gethomepage.dev/enabled": "true",
 		"gethomepage.dev/name":    "Traefik",
-		"gethomepage.dev/group":   "Réseau",
+		"gethomepage.dev/group":   "Network",
 	}
 	tests := []struct {
 		name  string
@@ -80,9 +80,9 @@ func TestIngressRouteLinkSource(t *testing.T) {
 		want  []Link
 	}{
 		{
-			name:  "hôte extrait du match",
+			name:  "host taken from the match",
 			items: []*unstructured.Unstructured{newIngressRoute("traefik", "dash", enabled, "Host(`t.example.com`) && PathPrefix(`/`)")},
-			want:  []Link{{Namespace: "traefik", Name: "Traefik", Group: "Réseau", URL: "https://t.example.com/"}},
+			want:  []Link{{Namespace: "traefik", Name: "Traefik", Group: "Network", URL: "https://t.example.com/"}},
 		},
 		{
 			name: "href https prioritaire",
@@ -94,12 +94,12 @@ func TestIngressRouteLinkSource(t *testing.T) {
 			want: []Link{{Namespace: "traefik", Name: "Dash", URL: "https://dash.example.com/ui"}},
 		},
 		{
-			name:  "enabled absent ignorée",
+			name:  "missing enabled ignored",
 			items: []*unstructured.Unstructured{newIngressRoute("traefik", "dash", map[string]string{"gethomepage.dev/name": "X"}, "Host(`t.example.com`)")},
 			want:  []Link{},
 		},
 		{
-			name:  "sans host ni href ignorée",
+			name:  "without host nor href ignored",
 			items: []*unstructured.Unstructured{newIngressRoute("traefik", "dash", enabled, "PathPrefix(`/`)")},
 			want:  []Link{},
 		},
@@ -116,7 +116,7 @@ func TestIngressRouteLinkSource(t *testing.T) {
 
 func TestIngressRouteLinkSourceNilLister(t *testing.T) {
 	if got := NewIngressRouteLinkSource(nil).Links(); len(got) != 0 {
-		t.Fatalf("liste attendue vide, reçu %+v", got)
+		t.Fatalf("empty list expected, got %+v", got)
 	}
 }
 
@@ -183,7 +183,7 @@ func TestIngressRouteAvailable(t *testing.T) {
 			want: false,
 		},
 		{
-			name: "groupe traefik sans ingressroutes",
+			name: "traefik group without ingressroutes",
 			disc: newDiscovery(&metav1.APIResourceList{
 				GroupVersion: "traefik.io/v1alpha1",
 				APIResources: []metav1.APIResource{{Name: "ingressroutetcps"}},
@@ -191,7 +191,7 @@ func TestIngressRouteAvailable(t *testing.T) {
 			want: false,
 		},
 		{
-			name: "CRD présent",
+			name: "CRD present",
 			disc: newDiscovery(&metav1.APIResourceList{
 				GroupVersion: "traefik.io/v1alpha1",
 				APIResources: []metav1.APIResource{{Name: "ingressroutes"}},
@@ -203,7 +203,7 @@ func TestIngressRouteAvailable(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := IngressRouteAvailable(tt.disc)
 			if err != nil {
-				t.Fatalf("erreur inattendue: %v", err)
+				t.Fatalf("unexpected error: %v", err)
 			}
 			if got != tt.want {
 				t.Fatalf("available=%v want %v", got, tt.want)

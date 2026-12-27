@@ -56,24 +56,24 @@ func TestWatchPublishesUnhealthyThenRecovered(t *testing.T) {
 	// Une application saine vue pour la première fois ne publie rien.
 	w.apply(appState("api", "", true))
 	if got := pub.all(); len(got) != 0 {
-		t.Fatalf("application saine: événements=%+v, veut aucun", got)
+		t.Fatalf("healthy application: events=%+v, want none", got)
 	}
 
 	// Passage en CrashLoopBackOff : erreur critique.
 	w.apply(appState("api", ReasonCrashLoopBackOff, false))
 	got := pub.all()
 	if len(got) != 1 || got[0].Kind != events.KindAppUnhealthy || got[0].Severity != events.SeverityCritical {
-		t.Fatalf("événements=%+v, veut app_unhealthy critical", got)
+		t.Fatalf("events=%+v, want app_unhealthy critical", got)
 	}
 	if got[0].Subject != "shop/api" || got[0].Source != events.SourceSentinel {
-		t.Fatalf("sujet/source=%q/%q, veut shop/api et sentinel", got[0].Subject, got[0].Source)
+		t.Fatalf("subject/source=%q/%q, want shop/api and sentinel", got[0].Subject, got[0].Source)
 	}
 
 	// Retour à la normale : rétablissement.
 	w.apply(appState("api", "", true))
 	got = pub.all()
 	if len(got) != 2 || got[1].Kind != events.KindAppRecovered || got[1].Severity != events.SeverityInfo {
-		t.Fatalf("événements=%+v, veut app_recovered info en second", got)
+		t.Fatalf("events=%+v, want app_recovered info second", got)
 	}
 }
 
@@ -87,7 +87,7 @@ func TestWatchDoesNotRepublishSameErrorOrReasonChange(t *testing.T) {
 
 	got := pub.all()
 	if len(got) != 1 {
-		t.Fatalf("événements=%d, veut 1 (pas de doublon ni de changement de raison): %+v", len(got), got)
+		t.Fatalf("events=%d, want 1 (no duplicate nor reason change): %+v", len(got), got)
 	}
 }
 
@@ -98,7 +98,7 @@ func TestWatchNotReadySeverityIsWarning(t *testing.T) {
 	w.apply(appState("worker", ReasonNotReady, false))
 	got := pub.all()
 	if len(got) != 1 || got[0].Severity != events.SeverityWarning || got[0].Kind != events.KindAppUnhealthy {
-		t.Fatalf("événements=%+v, veut app_unhealthy warning", got)
+		t.Fatalf("events=%+v, want app_unhealthy warning", got)
 	}
 }
 
@@ -107,7 +107,7 @@ func TestWatchWithoutPublisherDoesNotPanic(t *testing.T) {
 	w := NewWatcher(fake.NewSimpleClientset(), store, 10*time.Minute)
 	w.apply(appState("api", ReasonCrashLoopBackOff, false))
 	if _, ok := store.Get(appState("api", "", false).Key); !ok {
-		t.Fatalf("l'état doit être enregistré même sans bus")
+		t.Fatalf("the state must be recorded even without bus")
 	}
 }
 
@@ -119,15 +119,15 @@ func TestWatchDeletedUnhealthyAppPublishesRecovered(t *testing.T) {
 
 	got := pub.all()
 	if len(got) != 2 {
-		t.Fatalf("événements=%+v, veut app_unhealthy puis app_recovered", got)
+		t.Fatalf("events=%+v, want app_unhealthy then app_recovered", got)
 	}
 	last := got[1]
 	if last.Kind != events.KindAppRecovered || last.Severity != events.SeverityInfo ||
 		last.Subject != "shop/api" || last.Message != "Deployment deleted" {
-		t.Fatalf("événement=%+v, veut app_recovered info « Deployment supprimé » sur shop/api", last)
+		t.Fatalf("event=%+v, want app_recovered info \"Deployment deleted\" on shop/api", last)
 	}
 	if _, ok := store.Get(AppKey{Kind: KindDeployment, Namespace: "shop", Name: "api"}); ok {
-		t.Fatal("application supprimée encore dans le magasin")
+		t.Fatal("deleted application still in the store")
 	}
 }
 
@@ -138,10 +138,10 @@ func TestWatchDeletedHealthyAppPublishesNothing(t *testing.T) {
 	w.onDelete(deployment("shop", "api", 1, 1))
 
 	if got := pub.all(); len(got) != 0 {
-		t.Fatalf("événements=%+v, veut aucun", got)
+		t.Fatalf("events=%+v, want none", got)
 	}
 	if _, ok := store.Get(AppKey{Kind: KindDeployment, Namespace: "shop", Name: "api"}); ok {
-		t.Fatal("application supprimée encore dans le magasin")
+		t.Fatal("deleted application still in the store")
 	}
 }
 
@@ -152,6 +152,6 @@ func TestWatchDeletedTombstone(t *testing.T) {
 	w.onDelete(cache.DeletedFinalStateUnknown{Key: "shop/api", Obj: deployment("shop", "api", 1, 1)})
 
 	if got := pub.all(); len(got) != 2 || got[1].Kind != events.KindAppRecovered {
-		t.Fatalf("événements=%+v, veut app_recovered après une suppression vue en différé", got)
+		t.Fatalf("events=%+v, want app_recovered after a deletion seen late", got)
 	}
 }

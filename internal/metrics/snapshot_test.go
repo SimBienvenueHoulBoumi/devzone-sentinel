@@ -29,10 +29,10 @@ func TestSnapshotWriteThenReload(t *testing.T) {
 
 	raw, err := os.ReadFile(filepath.Join(dir, snapshotFileName))
 	if err != nil {
-		t.Fatalf("lecture de l'instantané : %v", err)
+		t.Fatalf("read snapshot: %v", err)
 	}
 	if !strings.Contains(string(raw), `"version":1`) {
-		t.Fatalf("version absente de l'instantané : %s", raw)
+		t.Fatalf("version missing from the snapshot: %s", raw)
 	}
 
 	reloaded := NewStore(24*time.Hour, 30*time.Second)
@@ -41,10 +41,10 @@ func TestSnapshotWriteThenReload(t *testing.T) {
 	}
 	got := reloaded.Query(Query{Metric: MetricCPU, Scope: ScopeNode, Unit: UnitPercent, From: now.Add(-time.Hour), To: now})
 	if len(got) != 1 || len(got[0].Points) != 3 {
-		t.Fatalf("après rechargement : %+v, veut 3 points", got)
+		t.Fatalf("after reload: %+v, want 3 points", got)
 	}
 	if got[0].Points[0].Value != 10 || got[0].Points[2].Value != 12 {
-		t.Fatalf("valeurs rechargées = %v..%v, veut 10..12", got[0].Points[0].Value, got[0].Points[2].Value)
+		t.Fatalf("reloaded values = %v..%v, want 10..12", got[0].Points[0].Value, got[0].Points[2].Value)
 	}
 }
 
@@ -67,7 +67,7 @@ func TestSnapshotDropsExpiredPointsOnLoad(t *testing.T) {
 	}
 	got := reloaded.Query(Query{Metric: MetricMemory, Scope: ScopeNamespace, Unit: UnitBytes, From: now.Add(-72 * time.Hour), To: now})
 	if len(got) != 1 || len(got[0].Points) != 1 || got[0].Points[0].Value != 2 {
-		t.Fatalf("points expirés non écartés : %+v", got)
+		t.Fatalf("expired points not dropped: %+v", got)
 	}
 }
 
@@ -90,7 +90,7 @@ func TestSnapshotLeavesNoTemporaryFile(t *testing.T) {
 		for _, e := range entries {
 			names = append(names, e.Name())
 		}
-		t.Fatalf("fichiers présents = %v, veut seulement %s", names, snapshotFileName)
+		t.Fatalf("files present = %v, want only %s", names, snapshotFileName)
 	}
 }
 
@@ -100,7 +100,7 @@ func TestSnapshotRejectsUnknownVersion(t *testing.T) {
 		t.Fatalf("WriteFile: %v", err)
 	}
 	if err := NewPersister(dir, NewStore(time.Hour, time.Minute), testLogger()).Load(time.Now()); err == nil {
-		t.Fatalf("Load avec version 2 : erreur attendue")
+		t.Fatalf("Load with version 2: error expected")
 	}
 }
 
@@ -109,19 +109,19 @@ func TestPersistenceDisabledWithEmptyDir(t *testing.T) {
 	store.Append(SeriesKey{Metric: MetricCPU, Scope: ScopeNode, Name: "n1", Unit: UnitPercent}, time.Now(), 1)
 	p := NewPersister("", store, testLogger())
 	if p.Enabled() {
-		t.Fatalf("persistance active avec un dir vide")
+		t.Fatalf("persistence enabled with an empty dir")
 	}
 	if err := p.Save(); err != nil {
-		t.Fatalf("Save désactivé : %v", err)
+		t.Fatalf("Save disabled: %v", err)
 	}
 	if err := p.Load(time.Now()); err != nil {
-		t.Fatalf("Load désactivé : %v", err)
+		t.Fatalf("Load disabled: %v", err)
 	}
 }
 
 func TestLoadMissingSnapshotIsNotAnError(t *testing.T) {
 	p := NewPersister(t.TempDir(), NewStore(time.Hour, time.Minute), testLogger())
 	if err := p.Load(time.Now()); err != nil {
-		t.Fatalf("premier démarrage sans instantané : %v", err)
+		t.Fatalf("first start without snapshot: %v", err)
 	}
 }

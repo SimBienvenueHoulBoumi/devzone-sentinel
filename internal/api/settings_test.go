@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	settingsTestToken = "jeton-factice-de-test-aaaa"
+	settingsTestToken = "dummy-test-token-value-aaa"
 	settingsTestNS    = "devzone"
 	groupsHeader      = "X-Auth-Request-Groups"
 )
@@ -122,7 +122,7 @@ func TestSettingsForbiddenWithoutSuperadmin(t *testing.T) {
 		for _, r := range routes {
 			rec := e.call(r.method, r.path, r.body, groups)
 			if rec.Code != http.StatusForbidden {
-				t.Fatalf("%s %s (groupes %q) : statut %d, attendu 403", r.method, r.path, groups, rec.Code)
+				t.Fatalf("%s %s (groups %q): status %d, want 403", r.method, r.path, groups, rec.Code)
 			}
 		}
 	}
@@ -133,17 +133,17 @@ func TestGetSettingsMasksToken(t *testing.T) {
 	e := newSettingsEnv(t)
 	put := e.call(http.MethodPut, "/api/settings/secrets/gitlab-token", `{"value":"`+settingsTestToken+`"}`, "superadmin")
 	if put.Code != http.StatusOK {
-		t.Fatalf("PUT jeton : statut %d", put.Code)
+		t.Fatalf("PUT jeton: statut %d", put.Code)
 	}
 	get := e.call(http.MethodGet, "/api/settings", "", "superadmin")
 	if get.Code != http.StatusOK {
-		t.Fatalf("GET : statut %d", get.Code)
+		t.Fatalf("GET: statut %d", get.Code)
 	}
 	if strings.Contains(get.Body.String(), settingsTestToken) {
-		t.Fatalf("GET expose le jeton : %s", get.Body.String())
+		t.Fatalf("GET exposes the token: %s", get.Body.String())
 	}
 	if !strings.Contains(get.Body.String(), `"present":true`) {
-		t.Fatalf("présence du jeton absente : %s", get.Body.String())
+		t.Fatalf("token presence missing: %s", get.Body.String())
 	}
 }
 
@@ -152,10 +152,10 @@ func TestPutSettingsOK(t *testing.T) {
 	e := newSettingsEnv(t)
 	rec := e.call(http.MethodPut, "/api/settings", `{"repair":{"mode":"active"},"gitops":{"branch":"release"}}`, "superadmin")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("statut %d : %s", rec.Code, rec.Body.String())
+		t.Fatalf("statut %d: %s", rec.Code, rec.Body.String())
 	}
 	if !strings.Contains(rec.Body.String(), `"mode":"active"`) || !strings.Contains(rec.Body.String(), `"branch":"release"`) {
-		t.Fatalf("réponse sans les réglages mis à jour : %s", rec.Body.String())
+		t.Fatalf("answer without the updated settings: %s", rec.Body.String())
 	}
 }
 
@@ -164,11 +164,11 @@ func TestPutSettingsValidation422(t *testing.T) {
 	e := newSettingsEnv(t)
 	rec := e.call(http.MethodPut, "/api/settings", `{"gitops":{"url":"http://gitlab.devzone.internal"},"repair":{"mode":"apply"}}`, "superadmin")
 	if rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("statut %d, attendu 422", rec.Code)
+		t.Fatalf("status %d, want 422", rec.Code)
 	}
 	body := rec.Body.String()
 	if !strings.Contains(body, `"error":"validation"`) || !strings.Contains(body, settings.KeyGitOpsURL) || !strings.Contains(body, settings.KeyRepairMode) {
-		t.Fatalf("champs fautifs absents : %s", body)
+		t.Fatalf("champs fautifs absents: %s", body)
 	}
 }
 
@@ -177,11 +177,11 @@ func TestPutSettingsHostOutsideList422(t *testing.T) {
 	e := newSettingsEnv(t)
 	rec := e.call(http.MethodPut, "/api/settings", `{"gitops":{"url":"https://evil.exemple.net"}}`, "superadmin")
 	if rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("statut %d, attendu 422", rec.Code)
+		t.Fatalf("status %d, want 422", rec.Code)
 	}
 	body := rec.Body.String()
 	if !strings.Contains(body, settings.KeyGitOpsURL) || !strings.Contains(body, "Host not allowed") {
-		t.Fatalf("champ ou message absent : %s", body)
+		t.Fatalf("field or message missing: %s", body)
 	}
 }
 
@@ -189,21 +189,21 @@ func TestPutSettingsHostOutsideList422(t *testing.T) {
 func TestPutSettingsHostChangeClearsToken(t *testing.T) {
 	e := newSettingsEnvWith(t, []string{"gitlab.devzone.internal", "gitlab2.devzone.internal"})
 	if rec := e.call(http.MethodPut, "/api/settings/secrets/gitlab-token", `{"value":"`+settingsTestToken+`"}`, "superadmin"); rec.Code != http.StatusOK {
-		t.Fatalf("PUT jeton : statut %d", rec.Code)
+		t.Fatalf("PUT jeton: statut %d", rec.Code)
 	}
 	rec := e.call(http.MethodPut, "/api/settings", `{"gitops":{"url":"https://gitlab2.devzone.internal"}}`, "superadmin")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("PUT hôte : statut %d : %s", rec.Code, rec.Body.String())
+		t.Fatalf("PUT host: status %d: %s", rec.Code, rec.Body.String())
 	}
 	if !strings.Contains(rec.Body.String(), `"present":false`) {
-		t.Fatalf("présence du jeton non effacée : %s", rec.Body.String())
+		t.Fatalf("token presence not cleared: %s", rec.Body.String())
 	}
 	if strings.Contains(rec.Body.String(), settingsTestToken) || strings.Contains(e.logs.String(), settingsTestToken) {
-		t.Fatal("le jeton apparaît dans la réponse ou les journaux")
+		t.Fatal("the token appears in the answer or the logs")
 	}
 	sec, _ := e.client.CoreV1().Secrets(settingsTestNS).Get(context.Background(), settings.SecretName, metav1.GetOptions{})
 	if len(sec.Data[settings.TokenKey]) != 0 {
-		t.Fatal("jeton subsistant dans le Secret après changement d'hôte")
+		t.Fatal("token left in the Secret after a host change")
 	}
 }
 
@@ -215,7 +215,7 @@ func TestPutSettingsConflict409(t *testing.T) {
 	})
 	rec := e.call(http.MethodPut, "/api/settings", `{"repair":{"mode":"active"}}`, "superadmin")
 	if rec.Code != http.StatusConflict {
-		t.Fatalf("statut %d, attendu 409", rec.Code)
+		t.Fatalf("status %d, want 409", rec.Code)
 	}
 }
 
@@ -224,7 +224,7 @@ func TestPutSettingsRejectsUnknownFields(t *testing.T) {
 	e := newSettingsEnv(t)
 	rec := e.call(http.MethodPut, "/api/settings", `{"secrets":{"gitlabToken":"x"}}`, "superadmin")
 	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("statut %d, attendu 400", rec.Code)
+		t.Fatalf("status %d, want 400", rec.Code)
 	}
 }
 
@@ -233,20 +233,20 @@ func TestPutTokenOK(t *testing.T) {
 	e := newSettingsEnv(t)
 	rec := e.call(http.MethodPut, "/api/settings/secrets/gitlab-token", `{"value":"`+settingsTestToken+`"}`, "superadmin")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("statut %d : %s", rec.Code, rec.Body.String())
+		t.Fatalf("statut %d: %s", rec.Code, rec.Body.String())
 	}
 	if !strings.Contains(rec.Body.String(), `"present":true`) {
-		t.Fatalf("réponse sans présence : %s", rec.Body.String())
+		t.Fatalf("answer without presence: %s", rec.Body.String())
 	}
 	if strings.Contains(rec.Body.String(), settingsTestToken) {
-		t.Fatal("la réponse contient le jeton")
+		t.Fatal("the answer contains the token")
 	}
 	if strings.Contains(e.logs.String(), settingsTestToken) {
-		t.Fatal("le jeton apparaît dans les journaux")
+		t.Fatal("the token appears in the logs")
 	}
 	sec, _ := e.client.CoreV1().Secrets(settingsTestNS).Get(context.Background(), settings.SecretName, metav1.GetOptions{})
 	if string(sec.Data[settings.TokenKey]) != settingsTestToken {
-		t.Fatal("jeton absent du Secret")
+		t.Fatal("token missing from the Secret")
 	}
 }
 
@@ -255,10 +255,10 @@ func TestPutTokenValidation422(t *testing.T) {
 	e := newSettingsEnv(t)
 	rec := e.call(http.MethodPut, "/api/settings/secrets/gitlab-token", `{"value":"court"}`, "superadmin")
 	if rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("statut %d, attendu 422", rec.Code)
+		t.Fatalf("status %d, want 422", rec.Code)
 	}
 	if strings.Contains(rec.Body.String(), "court") || strings.Contains(e.logs.String(), "court") {
-		t.Fatal("la valeur refusée apparaît dans la réponse ou les journaux")
+		t.Fatal("the refused value appears in the answer or the logs")
 	}
 }
 
@@ -270,7 +270,7 @@ func TestPutTokenConflict409(t *testing.T) {
 	})
 	rec := e.call(http.MethodPut, "/api/settings/secrets/gitlab-token", `{"value":"`+settingsTestToken+`"}`, "superadmin")
 	if rec.Code != http.StatusConflict {
-		t.Fatalf("statut %d, attendu 409", rec.Code)
+		t.Fatalf("status %d, want 409", rec.Code)
 	}
 }
 
@@ -283,7 +283,7 @@ func TestSettingsStatusEndpoint(t *testing.T) {
 	}
 	for _, key := range []string{`"cluster"`, `"gitops"`, `"registry"`, `"argocd"`} {
 		if !strings.Contains(rec.Body.String(), key) {
-			t.Fatalf("clé %s absente : %s", key, rec.Body.String())
+			t.Fatalf("key %s missing: %s", key, rec.Body.String())
 		}
 	}
 }
@@ -296,7 +296,7 @@ func TestSettingsUnavailableWithoutService(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("statut %d, attendu 503", rec.Code)
+		t.Fatalf("status %d, want 503", rec.Code)
 	}
 }
 
@@ -304,10 +304,10 @@ func TestSettingsUnavailableWithoutService(t *testing.T) {
 func TestSettingsMethodNotAllowed(t *testing.T) {
 	e := newSettingsEnv(t)
 	if rec := e.call(http.MethodDelete, "/api/settings", "", "superadmin"); rec.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("DELETE /api/settings : statut %d", rec.Code)
+		t.Fatalf("DELETE /api/settings: statut %d", rec.Code)
 	}
 	if rec := e.call(http.MethodPost, "/api/settings/status", "", "superadmin"); rec.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("POST /api/settings/status : statut %d", rec.Code)
+		t.Fatalf("POST /api/settings/status: statut %d", rec.Code)
 	}
 }
 
@@ -316,11 +316,11 @@ func TestPutSettingsActivityRetention(t *testing.T) {
 	e := newSettingsEnv(t)
 	rec := e.call(http.MethodPut, "/api/settings", `{"activity":{"retentionDays":30}}`, "superadmin")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("statut %d : %s", rec.Code, rec.Body.String())
+		t.Fatalf("statut %d: %s", rec.Code, rec.Body.String())
 	}
 	rec = e.call(http.MethodGet, "/api/settings", "", "superadmin")
 	if !strings.Contains(rec.Body.String(), `"activity":{"retentionDays":30}`) {
-		t.Fatalf("délai absent de GET : %s", rec.Body.String())
+		t.Fatalf("retention missing from GET: %s", rec.Body.String())
 	}
 }
 
@@ -329,9 +329,9 @@ func TestPutSettingsActivityRetentionInvalid422(t *testing.T) {
 	e := newSettingsEnv(t)
 	rec := e.call(http.MethodPut, "/api/settings", `{"activity":{"retentionDays":-1}}`, "superadmin")
 	if rec.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("statut %d, attendu 422", rec.Code)
+		t.Fatalf("status %d, want 422", rec.Code)
 	}
 	if !strings.Contains(rec.Body.String(), settings.KeyActivityRetention) {
-		t.Fatalf("champ fautif absent : %s", rec.Body.String())
+		t.Fatalf("failing field missing: %s", rec.Body.String())
 	}
 }

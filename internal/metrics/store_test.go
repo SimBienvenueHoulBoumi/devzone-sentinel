@@ -19,20 +19,20 @@ func TestRingKeepsOnlyWindow(t *testing.T) {
 
 	got := store.Query(Query{Metric: MetricCPU, Scope: ScopeNode, Unit: UnitPercent, From: now.Add(-time.Hour), To: now})
 	if len(got) != 1 {
-		t.Fatalf("series = %d, veut 1", len(got))
+		t.Fatalf("series = %d, want 1", len(got))
 	}
 	pts := got[0].Points
 	// Fenêtre [now-1h, now] : indices 79 à 199 inclus, soit 121 points.
 	if len(pts) != 121 {
-		t.Fatalf("points = %d, veut 121", len(pts))
+		t.Fatalf("points = %d, want 121", len(pts))
 	}
 	if pts[0].Value != 79 || pts[len(pts)-1].Value != 199 {
-		t.Fatalf("bornes = %v..%v, veut 79..199", pts[0].Value, pts[len(pts)-1].Value)
+		t.Fatalf("bounds = %v..%v, want 79..199", pts[0].Value, pts[len(pts)-1].Value)
 	}
 	// L'ordre chronologique doit survivre à l'écrasement circulaire.
 	for i := 1; i < len(pts); i++ {
 		if !pts[i].Time.After(pts[i-1].Time) {
-			t.Fatalf("points non chronologiques à l'indice %d", i)
+			t.Fatalf("points out of order at index %d", i)
 		}
 	}
 }
@@ -46,10 +46,10 @@ func TestQueryRangeFilter(t *testing.T) {
 
 	got := store.Query(Query{Metric: MetricMemory, Scope: ScopeNamespace, Unit: UnitBytes, From: t0.Add(30 * time.Second), To: t0.Add(60 * time.Second)})
 	if len(got) != 1 || len(got[0].Points) != 2 {
-		t.Fatalf("resultat inattendu : %+v", got)
+		t.Fatalf("resultat inattendu: %+v", got)
 	}
 	if got[0].Points[0].Value != 2 || got[0].Points[1].Value != 3 {
-		t.Fatalf("valeurs = %v, %v ; veut 2, 3", got[0].Points[0].Value, got[0].Points[1].Value)
+		t.Fatalf("values = %v, %v; want 2, 3", got[0].Points[0].Value, got[0].Points[1].Value)
 	}
 }
 
@@ -64,14 +64,14 @@ func TestQueryResamplesByAverage(t *testing.T) {
 
 	got := store.Query(Query{Metric: MetricCPU, Scope: ScopeApp, Unit: UnitMillicores, From: t0, To: t0.Add(2 * time.Minute), Step: time.Minute})
 	if len(got) != 1 || len(got[0].Points) != 2 {
-		t.Fatalf("resultat inattendu : %+v", got)
+		t.Fatalf("resultat inattendu: %+v", got)
 	}
 	p := got[0].Points
 	if !p[0].Time.Equal(t0) || p[0].Value != 1.5 {
-		t.Fatalf("tranche 0 = %v @ %v ; veut 1.5 @ %v", p[0].Value, p[0].Time, t0)
+		t.Fatalf("bucket 0 = %v @ %v; want 1.5 @ %v", p[0].Value, p[0].Time, t0)
 	}
 	if !p[1].Time.Equal(t0.Add(time.Minute)) || p[1].Value != 4 {
-		t.Fatalf("tranche 1 = %v @ %v ; veut 4 @ %v", p[1].Value, p[1].Time, t0.Add(time.Minute))
+		t.Fatalf("bucket 1 = %v @ %v; want 4 @ %v", p[1].Value, p[1].Time, t0.Add(time.Minute))
 	}
 }
 
@@ -84,12 +84,12 @@ func TestQueryFiltersByNameAndUnit(t *testing.T) {
 	q := Query{Metric: MetricCPU, Scope: ScopeNode, Unit: UnitPercent, Name: "n2", From: t0.Add(-time.Hour), To: t0.Add(time.Hour)}
 	got := store.Query(q)
 	if len(got) != 1 || got[0].Key.Name != "n2" || got[0].Points[0].Value != 20 {
-		t.Fatalf("filtre par nom : %+v", got)
+		t.Fatalf("filter by name: %+v", got)
 	}
 
 	q.Name = ""
 	if n := len(store.Query(q)); n != 2 {
-		t.Fatalf("sans filtre de nom : %d séries, veut 2 (l'unité brute est exclue)", n)
+		t.Fatalf("without name filter: %d series, want 2 (the raw unit is excluded)", n)
 	}
 }
 
@@ -104,6 +104,6 @@ func TestImportDropsPointsOutsideWindow(t *testing.T) {
 
 	got := store.Query(Query{Metric: MetricCPU, Scope: ScopeNode, Unit: UnitPercent, From: now.Add(-24 * time.Hour), To: now.Add(time.Hour)})
 	if len(got) != 1 || len(got[0].Points) != 1 || got[0].Points[0].Value != 2 {
-		t.Fatalf("import : %+v, veut un seul point (valeur 2)", got)
+		t.Fatalf("import: %+v, want a single point (value 2)", got)
 	}
 }

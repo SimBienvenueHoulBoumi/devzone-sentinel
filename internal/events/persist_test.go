@@ -25,13 +25,13 @@ func TestPersisterRoundTrip(t *testing.T) {
 	}
 	got := second.Recent(10)
 	if len(got) != 3 || got[0].ID != "3" || got[0].Source != "probe:nginx" || got[0].Subject != "web" {
-		t.Fatalf("événements rechargés=%+v", got)
+		t.Fatalf("reloaded events=%+v", got)
 	}
 
 	// La numérotation reprend après le plus grand identifiant rechargé : pas de réutilisation.
-	next := second.Publish(testEvent("après redémarrage"))
+	next := second.Publish(testEvent("after restart"))
 	if next.ID != "4" {
-		t.Fatalf("identifiant après rechargement=%s, veut 4", next.ID)
+		t.Fatalf("id after reload=%s, want 4", next.ID)
 	}
 }
 
@@ -57,7 +57,7 @@ func TestPersisterSaveIsVersionedJSON(t *testing.T) {
 		t.Fatalf("JSON invalide: %v", err)
 	}
 	if f.Version != 1 || len(f.Events) != 1 || f.Events[0].ID != "1" {
-		t.Fatalf("instantané=%s", raw)
+		t.Fatalf("snapshot=%s", raw)
 	}
 	// Le temporaire ne doit pas rester sur le volume après un renommage réussi.
 	matches, _ := filepath.Glob(filepath.Join(dir, "*.tmp"))
@@ -69,20 +69,20 @@ func TestPersisterSaveIsVersionedJSON(t *testing.T) {
 func TestPersisterLoadMissingFileIsNotAnError(t *testing.T) {
 	bus := newTestBus(10)
 	if err := NewPersister(t.TempDir(), bus, nil).Load(); err != nil {
-		t.Fatalf("Load sans fichier: %v", err)
+		t.Fatalf("Load without file: %v", err)
 	}
 	if n := len(bus.Recent(10)); n != 0 {
-		t.Fatalf("événements=%d, veut 0", n)
+		t.Fatalf("events=%d, want 0", n)
 	}
 }
 
 func TestPersisterRejectsUnknownVersion(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, eventsFileName), []byte(`{"version":99,"events":[]}`), 0o600); err != nil {
-		t.Fatalf("écriture: %v", err)
+		t.Fatalf("write: %v", err)
 	}
 	if err := NewPersister(dir, newTestBus(10), nil).Load(); err == nil {
-		t.Fatalf("Load devait refuser la version 99")
+		t.Fatalf("Load should have refused version 99")
 	}
 }
 
@@ -91,12 +91,12 @@ func TestPersisterDisabledWithEmptyDir(t *testing.T) {
 	bus.Publish(testEvent("x"))
 	p := NewPersister("", bus, nil)
 	if p.Enabled() {
-		t.Fatalf("Enabled()=true sans répertoire")
+		t.Fatalf("Enabled()=true without directory")
 	}
 	if err := p.Save(); err != nil {
-		t.Fatalf("Save désactivé: %v", err)
+		t.Fatalf("Save disabled: %v", err)
 	}
 	if err := p.Load(); err != nil {
-		t.Fatalf("Load désactivé: %v", err)
+		t.Fatalf("Load disabled: %v", err)
 	}
 }

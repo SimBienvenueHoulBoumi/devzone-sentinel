@@ -120,10 +120,10 @@ func assertValue(t *testing.T, store *Store, now time.Time, metric, scope, unit,
 	t.Helper()
 	got, ok := latest(t, store, now, metric, scope, unit, name)
 	if !ok {
-		t.Fatalf("serie %s/%s/%s/%s absente", metric, scope, unit, name)
+		t.Fatalf("series %s/%s/%s/%s missing", metric, scope, unit, name)
 	}
 	if got != want {
-		t.Fatalf("serie %s/%s/%s/%s = %v, veut %v", metric, scope, unit, name, got, want)
+		t.Fatalf("series %s/%s/%s/%s = %v, want %v", metric, scope, unit, name, got, want)
 	}
 }
 
@@ -144,10 +144,10 @@ func TestCollectMetricsAPIAbsent(t *testing.T) {
 	c.Collect(context.Background())
 
 	if n := strings.Count(logs.String(), "metrics-server not installed"); n != 1 {
-		t.Fatalf("avertissement d'absence journalisé %d fois, veut 1 ; logs=%s", n, logs.String())
+		t.Fatalf("absence warning logged %d times, want 1; logs=%s", n, logs.String())
 	}
 	if got := store.Query(Query{Metric: MetricCPU, Scope: ScopeNode, Unit: UnitPercent, From: now.Add(-time.Hour), To: now.Add(time.Hour)}); len(got) != 0 {
-		t.Fatalf("series de nœuds non vides sans metrics-server : %d", len(got))
+		t.Fatalf("node series not empty without metrics-server: %d", len(got))
 	}
 }
 
@@ -163,10 +163,10 @@ func TestCollectOtherErrorIsNotSilenced(t *testing.T) {
 
 	// Une vraie panne reste visible dans les journaux, contrairement à une simple absence.
 	if !strings.Contains(logs.String(), "connection refused") {
-		t.Fatalf("erreur non journalisée : %s", logs.String())
+		t.Fatalf("error not logged: %s", logs.String())
 	}
 	if c.warned {
-		t.Fatalf("une erreur réseau ne doit pas être traitée comme une absence de l'API")
+		t.Fatalf("a network error must not be treated as an absent API")
 	}
 }
 
@@ -184,13 +184,13 @@ func TestAppName(t *testing.T) {
 		want string
 	}{
 		{name: "label standard", pod: corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "p", Labels: map[string]string{"app.kubernetes.io/name": "web"}}}, want: "web"},
-		{name: "propriétaire ReplicaSet sans hash", pod: corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "p", OwnerReferences: []metav1.OwnerReference{{Kind: "StatefulSet", Name: "db"}}}}, want: "db"},
-		{name: "nom du pod par défaut", pod: corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "lonely"}}, want: "lonely"},
+		{name: "ReplicaSet owner without hash", pod: corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "p", OwnerReferences: []metav1.OwnerReference{{Kind: "StatefulSet", Name: "db"}}}}, want: "db"},
+		{name: "pod name by default", pod: corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "lonely"}}, want: "lonely"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := appName(tt.pod); got != tt.want {
-				t.Fatalf("appName = %q, veut %q", got, tt.want)
+				t.Fatalf("appName = %q, want %q", got, tt.want)
 			}
 		})
 	}

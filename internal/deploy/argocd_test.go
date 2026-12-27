@@ -73,7 +73,7 @@ func TestArgoListFiltersByApplicationSetAndExtractsFields(t *testing.T) {
 		t.Fatalf("List: %v", err)
 	}
 	if len(apps) != 1 {
-		t.Fatalf("applications = %d, attendu 1 : %+v", len(apps), apps)
+		t.Fatalf("applications = %d, want 1: %+v", len(apps), apps)
 	}
 	got := apps[0]
 	want := Application{
@@ -87,7 +87,7 @@ func TestArgoListFiltersByApplicationSetAndExtractsFields(t *testing.T) {
 		LastDeployed: "2026-01-01T10:00:00Z",
 	}
 	if got != want {
-		t.Errorf("application = %+v, attendue %+v", got, want)
+		t.Errorf("application = %+v, want %+v", got, want)
 	}
 }
 
@@ -95,7 +95,7 @@ func TestArgoImageFallbackAndMissingFieldsAreEmpty(t *testing.T) {
 	owned := []metav1.OwnerReference{{Kind: "ApplicationSet", Name: "applications"}}
 	app := newApp("legacy", owned,
 		map[string]any{"destination": map[string]any{"namespace": "devzone-apps"}},
-		map[string]any{"operationState": map[string]any{"message": "échec de synchronisation"}},
+		map[string]any{"operationState": map[string]any{"message": "sync failed"}},
 	)
 	app.SetAnnotations(map[string]string{imageAnnotation: "harbor.devzone.internal/legacy:2.0.0"})
 
@@ -104,17 +104,17 @@ func TestArgoImageFallbackAndMissingFieldsAreEmpty(t *testing.T) {
 		t.Fatalf("List: %v", err)
 	}
 	if len(apps) != 1 {
-		t.Fatalf("applications = %d, attendu 1", len(apps))
+		t.Fatalf("applications = %d, want 1", len(apps))
 	}
 	got := apps[0]
 	if got.Image != "harbor.devzone.internal/legacy:2.0.0" {
-		t.Errorf("image = %q, attendue issue de l'annotation", got.Image)
+		t.Errorf("image = %q, want the one of the annotation", got.Image)
 	}
 	if got.Host != "" || got.Sync != "" || got.Health != "" || got.LastDeployed != "" {
-		t.Errorf("champs absents doivent rester vides : %+v", got)
+		t.Errorf("missing fields must stay empty: %+v", got)
 	}
-	if got.Message != "échec de synchronisation" {
-		t.Errorf("message = %q, attendu le repli sur operationState", got.Message)
+	if got.Message != "sync failed" {
+		t.Errorf("message = %q, want the operationState fallback", got.Message)
 	}
 }
 
@@ -127,7 +127,7 @@ func TestArgoImageEmptyWhenNoSource(t *testing.T) {
 		t.Fatalf("List: %v", err)
 	}
 	if len(apps) != 1 || apps[0].Image != "" {
-		t.Errorf("image attendue vide, reçu %+v", apps)
+		t.Errorf("empty image expected, got %+v", apps)
 	}
 }
 
@@ -137,6 +137,6 @@ func TestArgoListEmpty(t *testing.T) {
 		t.Fatalf("List: %v", err)
 	}
 	if len(apps) != 0 {
-		t.Errorf("liste attendue vide, reçu %+v", apps)
+		t.Errorf("empty list expected, got %+v", apps)
 	}
 }
