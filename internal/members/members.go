@@ -34,6 +34,9 @@ const (
 type Role struct {
 	Key         string `json:"key"`
 	DisplayName string `json:"displayName"`
+	// Service et Level : service que le rôle ouvre et niveau d'accès ; vides pour un rôle que la console ne connaît pas.
+	Service string `json:"service,omitempty"`
+	Level   Level  `json:"level,omitempty"`
 }
 
 // Member : utilisateur qui a un accès (grant) au projet de la plateforme.
@@ -144,6 +147,10 @@ func (s *Service) List(ctx context.Context) (Overview, error) {
 	}
 	if roles == nil {
 		roles = []Role{}
+	}
+	for i := range roles {
+		a := serviceAccess[roles[i].Key]
+		roles[i].Service, roles[i].Level = a.service, a.level
 	}
 	if members == nil {
 		members = []Member{}

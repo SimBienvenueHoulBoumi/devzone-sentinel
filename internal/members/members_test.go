@@ -65,6 +65,22 @@ func TestListSortsMembersAndRoles(t *testing.T) {
 	}
 }
 
+// Un rôle inconnu de la console reste proposé, sans service ni niveau.
+func TestListTellsWhatEachRoleOpens(t *testing.T) {
+	f := newFake()
+	f.roles = append(f.roles, Role{Key: "nexus-read"}, Role{Key: "custom"})
+	got, err := NewService(f).List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][2]string{"portal": {"console", "use"}, "superadmin": {"console", "administer"}, "nexus-read": {"nexus", "read"}, "custom": {}}
+	for _, r := range got.Roles {
+		if w := want[r.Key]; r.Service != w[0] || string(r.Level) != w[1] {
+			t.Errorf("%s = %q %q, want %v", r.Key, r.Service, r.Level, w)
+		}
+	}
+}
+
 func TestInviteValidatesThenCreates(t *testing.T) {
 	f := newFake()
 	svc := NewService(f)

@@ -2,7 +2,9 @@ package links
 
 import (
 	"net/url"
+	"regexp"
 	"sort"
+	"strings"
 
 	netv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -16,6 +18,10 @@ const (
 	annotationDescription = "gethomepage.dev/description"
 	annotationGroup       = "gethomepage.dev/group"
 	annotationHref        = "gethomepage.dev/href"
+	// annotationRoles : rôles qui ouvrent le service, séparés par des virgules (un seul suffit).
+	annotationRoles = "devzone.dev/roles"
+	// annotationMiddlewares : middlewares Traefik de la route ; sso-<rôle> donne le rôle exigé.
+	annotationMiddlewares = "traefik.ingress.kubernetes.io/router.middlewares"
 )
 
 // Link is a portal entry discovered from an Ingress or an IngressRoute.
@@ -26,6 +32,46 @@ type Link struct {
 	Description string `json:"description"`
 	Group       string `json:"group"`
 	URL         string `json:"url"`
+	// Roles : rôles qui ouvrent le service ; vide, tout utilisateur connecté y a accès.
+	Roles []string `json:"roles,omitempty"`
+}
+
+// AllowedFor indique si l'un des groupes ouvre le service. Aide à l'affichage : l'accès lui-même est contrôlé par
+// Traefik et Zitadel.
+func (l Link) AllowedFor(groups map[string]bool) bool {
+	if len(l.Roles) == 0 {
+		return true
+	}
+	for _, r := range l.Roles {
+		if groups[r] {
+			return true
+		}
+	}
+	return false
+}
+
+// ssoMiddleware : référence d'un middleware sso-<rôle> du SSO de la plateforme (<namespace>-sso-<rôle>@kubernetescrd) ;
+// le namespace peut lui-même s'appeler sso.
+var ssoMiddleware = regexp.MustCompile(`^(?:.*-)?sso-([a-z0-9-]+)@kubernetescrd$`)
+
+// rolesFrom : rôles annoncés par l'annotation, sinon celui du middleware SSO de la route.
+func rolesFrom(ann map[string]string) []string {
+	var out []string
+	for _, r := range strings.Split(ann[annotationRoles], ",") {
+		if r = strings.TrimSpace(r); r != "" {
+			out = append(out, r)
+		}
+	}
+	if len(out) > 0 {
+		return out
+	}
+	for _, mw := range strings.Split(ann[annotationMiddlewares], ",") {
+		// sso-login ne demande que d'être connecté.
+		if m := ssoMiddleware.FindStringSubmatch(strings.TrimSpace(mw)); m != nil && m[1] != "login" {
+			out = append(out, m[1])
+		}
+	}
+	return out
 }
 
 // LinkSource provides links to display on the portal.
@@ -92,6 +138,7 @@ func linkFrom(namespace string, ann map[string]string, host string) (Link, bool)
 		Description: ann[annotationDescription],
 		Group:       ann[annotationGroup],
 		URL:         u,
+		Roles:       rolesFrom(ann),
 	}, true
 }
 
