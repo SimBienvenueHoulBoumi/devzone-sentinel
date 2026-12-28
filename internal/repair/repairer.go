@@ -31,6 +31,14 @@ const (
 // agentStateFor : durée de vie de l'état de l'agent, lu à chaque changement d'une charge.
 const agentStateFor = 10 * time.Second
 
+// Un cluster qui étouffe ne répond plus : sans limite, la boucle et la page Santé attendraient avec lui.
+const (
+	// readFor borne la lecture de l'état de l'agent, et l'ensemble des questions de droits d'une réponse.
+	readFor = 3 * time.Second
+	// actFor borne une action ; l'agent a déjà 20 secondes pour répondre.
+	actFor = 30 * time.Second
+)
+
 // Repairer suit les incidents, décide des réparations et vérifie leur résultat.
 type Repairer struct {
 	store        *watch.Store
@@ -44,6 +52,7 @@ type Repairer struct {
 	// agent agit sur le cluster de la console ; nil sans agent (installation directe).
 	agent    Agent
 	now      func() time.Time
+	readFor  time.Duration
 	interval time.Duration
 	log      *slog.Logger
 	// events reçoit chaque action avec son résultat ; nil désactive la publication.
@@ -72,7 +81,7 @@ type GeneralFailure struct {
 func NewRepairer(store *watch.Store, history *History, restarter Restarter, recorder EventRecorder, cfg config.Config, ownNamespace string) *Repairer {
 	r := &Repairer{
 		store: store, history: history, restarter: restarter, recorder: recorder, cfg: cfg, ownNamespace: ownNamespace,
-		now: time.Now, interval: time.Minute, log: slog.Default(), mode: ModeActive, incidents: map[watch.AppKey]*incident{},
+		now: time.Now, interval: time.Minute, readFor: readFor, log: slog.Default(), mode: ModeActive, incidents: map[watch.AppKey]*incident{},
 	}
 	if cfg.DryRun {
 		r.mode = ModeDryRun
@@ -160,7 +169,10 @@ func (r *Repairer) agentState(ctx context.Context) AgentState {
 	r.stateMu.Lock()
 	defer r.stateMu.Unlock()
 	if now := r.now(); r.stateAt.IsZero() || now.Sub(r.stateAt) >= agentStateFor {
+		// WithoutCancel : une page fermée pendant la lecture ne doit pas faire passer l'agent pour déconnecté.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), r.readFor)
 		st, err := r.agent.State(ctx)
+		cancel()
 		if err != nil {
 			r.log.Warn("agent state unreadable", "err", err)
 			st = AgentState{}
@@ -380,6 +392,8 @@ func (r *Repairer) noteUnavailable(key watch.AppKey, a Action, reason string) {
 
 // canRestart : la sentinelle peut redémarrer elle-même la charge.
 func (r *Repairer) canRestart(ctx context.Context, key watch.AppKey) bool {
+	ctx, cancel := context.WithTimeout(ctx, r.readFor)
+	defer cancel()
 	if key.Kind == KindModule || key.Kind == KindNode {
 		return false
 	}
@@ -405,6 +419,8 @@ func (e *UnavailableError) Error() string { return "repair unavailable: " + e.Re
 
 // execute confie l'action à l'agent ; ce qu'il n'a pas installé est redémarré par la sentinelle si elle en a le droit.
 func (r *Repairer) execute(ctx context.Context, st AgentState, a Action, key watch.AppKey, author string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, actFor)
+	defer cancel()
 	reason := st.unavailable(a)
 	if reason == "" {
 		id, err := r.agent.Repair(ctx, params(a, key), author)
