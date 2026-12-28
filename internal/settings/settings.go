@@ -30,7 +30,9 @@ const (
 	// KeyActivityRetention est le délai de conservation des activités résolues, en jours (0 : ne jamais supprimer).
 	KeyActivityRetention = "activity.retentionDays"
 
-	// ModeDryRun et ModeActive sont les seules valeurs admises pour repair.mode.
+	// ModeOff, ModeDryRun et ModeActive sont les seules valeurs admises pour repair.mode ; ModeOff arrête toute action,
+	// même demandée à la main.
+	ModeOff    = "off"
 	ModeDryRun = "dry-run"
 	ModeActive = "active"
 

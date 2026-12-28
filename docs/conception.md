@@ -17,7 +17,18 @@ par tickets séparés.
 
 ## Réparation prudente
 
-- Action : `rollout restart` (annotation `kubectl.kubernetes.io/restartedAt` sur le gabarit de pods), jamais de
+- **Incident** : de la première panne d'une cible à deux minutes de bonne santé. Un pod qui plante en boucle redevient
+  sain quelques secondes à chaque relance : l'incident, lui, continue.
+- **Cause et action** : plantage ou service pas prêt (redémarrage), module désynchronisé (resynchronisation), seules
+  actions automatiques ; image introuvable (version précédente), mémoire insuffisante (nouvelle limite), disque presque
+  plein (nettoyage des images), proposées à un superadmin.
+- **Qui agit** : l'agent du cluster de la console, par instruction signée ; ce qu'il n'a pas installé (Traefik, Zitadel)
+  est redémarré par la sentinelle, avec ses droits par namespace.
+- **Résultat** lu sur le cluster : sans retour à la normale en 15 minutes, aucune autre action automatique pour cet
+  incident, et une alerte.
+- **Panne générale** (nœud pas prêt, ou quatre pannes en cinq minutes) : une alerte, aucune action automatique. Zitadel
+  en panne : lui seul est réparé.
+- Redémarrage : `rollout restart` (annotation `kubectl.kubernetes.io/restartedAt` sur le gabarit de pods), jamais de
   suppression de pod forcée, jamais de modification de spec.
 - Seulement si l'application est en erreur depuis plus de `repairAfter` (défaut 10 min).
 - Plafond : **au plus 3 réparations par application par heure**. Au-delà : plus de réparation, l'application passe
@@ -28,7 +39,8 @@ par tickets séparés.
   - toute application annotée `devzone.sentinel/repair: "false"` (désinscription) ;
   - `DaemonSet` (phase 1 : surveillés seulement).
 - Chaque réparation : événement Kubernetes sur l'objet, entrée dans l'historique (horodatage, raison, résultat).
-- Mode `dryRun` (réglage) : décide et journalise sans rien modifier.
+- Mode (réglage `repair.mode`) : `off` arrête tout, `dry-run` décide et journalise une fois par incident sans rien
+  modifier, `active` répare. L'état des incidents est en mémoire : il repart à zéro au redémarrage de la sentinelle.
 
 ## Métriques
 
@@ -75,8 +87,9 @@ y compris les alertes envoyées par les sondes de l'hôte.
   vient de la raison : `NotReady` est un `warning` (un rollout peut le provoquer), `CrashLoopBackOff` et les échecs
   de pull sont `critical`. Les transitions sont calculées sous un verrou, car deux informers peuvent évaluer la
   même application.
-- **`repair`** publie chaque action avec son résultat : `info` pour un redémarrage réussi ou simulé (`dry-run`),
-  `warning` pour un échec ou un abandon (quota atteint).
+- **`repair`** publie chaque action avec son résultat : `info` pour une action lancée, réussie ou simulée
+  (`dry-run`), `warning` pour une proposition, un échec ou un abandon (quota atteint), `critical` pour une réparation
+  sans effet ou une panne générale.
 - **`saturation`** (`internal/saturation`) lit le magasin de métriques (#19). À chaque cycle de collecte, il regarde
   les nouvelles mesures CPU et mémoire des nœuds, en pourcentage de l'allouable. Quand une mesure dépasse
   `SATURATION_PERCENT` (90 % par défaut) pour la `SATURATION_SAMPLES`ᵉ fois de suite (3 par défaut), il publie

@@ -24,6 +24,8 @@ const (
 	ActionRemoveModule = "remove-module"
 	// ActionUpgrade asks the agent to move its own deployment to another version (devzone-agent #222).
 	ActionUpgrade = "upgrade"
+	// ActionRepair asks the agent for one repair of its closed list (devzone-agent #233).
+	ActionRepair = "repair"
 	// MaxParams bounds an instruction's params, like the agent does.
 	MaxParams = 1024
 	// InstructionTTL is how long an instruction remains valid: beyond it, the agent rejects it.
@@ -36,6 +38,8 @@ const (
 	RemoveModuleType = "remove-module"
 	// UpgradeType is the type of the agent's answer to an upgrade instruction.
 	UpgradeType = "upgrade"
+	// RepairType is the type of the agent's answer to a repair instruction.
+	RepairType = "repair"
 )
 
 // ErrInvalidInstruction reports a malformed envelope, one signed by another key, or one outside the contract.
@@ -60,7 +64,11 @@ type Instruction struct {
 
 // ValidAction reports whether action belongs to the closed list of the contract.
 func ValidAction(action string) bool {
-	return action == ActionInventory || action == ActionBootstrap || action == ActionRemoveModule || action == ActionUpgrade
+	switch action {
+	case ActionInventory, ActionBootstrap, ActionRemoveModule, ActionUpgrade, ActionRepair:
+		return true
+	}
+	return false
 }
 
 // Canonical returns the signed bytes: identifier, action, nonce and both dates, separated by newlines.

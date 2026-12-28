@@ -4,8 +4,10 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -74,7 +76,8 @@ func main() {
 	restarter := repair.NewKubeRestarter(client)
 	recorder := repair.NewKubeEventRecorder(client)
 	ownNamespace := os.Getenv("POD_NAMESPACE")
-	rep := repair.NewRepairer(store, history, restarter, recorder, cfg, ownNamespace).WithEvents(bus)
+	rep := repair.NewRepairer(store, history, restarter, recorder, cfg, ownNamespace).WithEvents(bus).
+		WithIdentityNamespace(identityNamespace(os.Getenv("ZITADEL_URL")))
 
 	// Métriques : le magasin est rechargé avant la première collecte pour que les courbes reprennent où elles s'étaient arrêtées.
 	metricsStore := metrics.NewStore(cfg.MetricsRetention, cfg.MetricsInterval)
@@ -96,7 +99,7 @@ func main() {
 	// Réglages : le magasin part des variables d'environnement ; la ConfigMap et le Secret les remplacent dès leur lecture.
 	// Le client GitLab lit URL, projet, branche et jeton à chaque écriture ; le mode de réparation suit le magasin à chaud.
 	settingsStore := settings.NewStore(settings.FromEnv(cfg))
-	settingsStore.OnChange(func(snap settings.Snapshot) { rep.SetDryRun(snap.Settings.DryRun()) })
+	settingsStore.OnChange(func(snap settings.Snapshot) { rep.SetMode(repair.Mode(snap.Settings.Repair.Mode)) })
 	gitlab := deploy.NewGitLab(cfg.DeployGitLabURL, cfg.DeployProject, cfg.DeployTokenFile).
 		WithConnection(func() deploy.Connection { return settings.GitLabConnection(settingsStore) })
 	settingsSvc := settings.NewService(client, dynClient, settings.Options{
@@ -126,6 +129,10 @@ func main() {
 		auditSvc = audit.NewService(clusterRegistry, signer, bus, logger, time.Now)
 	}
 	logger.Info("signed instructions", "enabled", auditSvc != nil)
+	// Réparations confiées à l'agent du cluster qui héberge la console (#233).
+	if name := os.Getenv("LOCAL_CLUSTER_NAME"); name != "" && auditSvc != nil {
+		rep.WithAgent(audit.NewLocalAgent(auditSvc, clusterRegistry, name))
+	}
 
 	logger.Info("deployment API", "gitlab_configured", cfg.DeployGitLabURL != "" && cfg.DeployProject != "" && cfg.DeployTokenFile != "")
 	deployDeps := api.DeployDeps{
@@ -157,6 +164,7 @@ func main() {
 		WithEvents(bus, cfg.EventsToken).
 		WithDeploy(deployDeps).
 		WithSettings(settingsSvc).
+		WithRepairs(rep).
 		WithClusters(clusterRegistry, platformURL).
 		// Autorité privée du certificat de la plateforme : publiée aux agents, son empreinte dans la commande.
 		WithPlatformCA(os.Getenv("PLATFORM_CA_FILE")).
@@ -262,4 +270,18 @@ func main() {
 	if err := eventsPersister.Save(); err != nil {
 		logger.Error("final events save failed", "err", err)
 	}
+}
+
+// identityNamespace lit le namespace de Zitadel dans son adresse interne (http://zitadel.<namespace>.svc…) ; vide si
+// l'adresse n'est pas celle d'un Service du cluster.
+func identityNamespace(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	parts := strings.Split(u.Hostname(), ".")
+	if len(parts) < 3 || parts[2] != "svc" {
+		return ""
+	}
+	return parts[1]
 }

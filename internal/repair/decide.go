@@ -44,7 +44,15 @@ func isExcluded(s watch.AppState, ownNamespace string) bool {
 	if ownNamespace != "" && s.Key.Namespace == ownNamespace {
 		return true
 	}
-	if s.Key.Kind == watch.KindDaemonSet {
+	if alertOnly(s) {
+		return true
+	}
+	return false
+}
+
+// alertOnly : cibles jamais touchées, même à la demande (composants du cluster, bases de données, exclusions).
+func alertOnly(s watch.AppState) bool {
+	if excludedNamespaces[s.Key.Namespace] || s.Key.Kind == watch.KindDaemonSet {
 		return true
 	}
 	if s.PodLabels["cnpg.io/cluster"] != "" {
