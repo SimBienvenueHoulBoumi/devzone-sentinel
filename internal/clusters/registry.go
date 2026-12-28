@@ -56,6 +56,9 @@ type AgentInfo struct {
 	Base *Base
 	// Health : pression des nœuds, OOMKilled et évictions récents (#213), nil pour un agent qui ne les rapporte pas.
 	Health *Health
+	// RepairKinds : réparations que l'agent sait faire et que le propriétaire accepte (#233) ; Repairs : leurs issues.
+	RepairKinds []string
+	Repairs     []RepairResult
 }
 
 // Created est le résultat de la création d'un enregistrement. Token n'est renvoyé qu'ici, une seule fois.
@@ -140,7 +143,7 @@ func ValidateAgentInfo(info AgentInfo) error {
 			return ErrInvalid
 		}
 	}
-	if !validProfile(info.Profile) || !validBase(info.Base) || !validHealth(info.Health) {
+	if !validProfile(info.Profile) || !validBase(info.Base) || !validHealth(info.Health) || !validRepairs(info.RepairKinds, info.Repairs) {
 		return ErrInvalid
 	}
 	return nil

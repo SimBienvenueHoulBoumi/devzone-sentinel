@@ -10,6 +10,7 @@ sont en erreur**. L'interface utilisateur est une application Next.js dans le d�
 | `GET /api/me` | toujours autorisé | groupes et droits de l'appelant |
 | `GET /api/links` | rôle `portal` ou `superadmin` | liens vers les services de la plateforme |
 | `GET /api/apps` | rôle `superadmin` | état en direct des applications, réparations et leur historique |
+| `GET /api/repairs`, `POST /api/repairs/{id}/apply` | rôle `superadmin` | incidents en cours, leur cause et leur réparation ; accord donné à une action |
 | `GET /api/history?limit=` | rôle `superadmin` | historique des réparations |
 | `GET /api/metrics?metric=&scope=&name=&range=&step=` | rôle `superadmin` | séries CPU et mémoire (nœuds, namespaces, applications) |
 | `GET /api/events?limit=` | rôle `superadmin` | événements récents (saturations, pannes, réparations, sondes) |

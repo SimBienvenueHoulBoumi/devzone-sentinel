@@ -46,6 +46,8 @@ type Handler struct {
 	auditSvc *audit.Service
 	// updatesSvc compare les versions et applique une mise à jour à la demande (#220) ; nil, /api/updates répond 503.
 	updatesSvc *updates.Service
+	// repairsSvc suit les incidents et lance les actions acceptées (#233) ; nil, /api/repairs répond 503.
+	repairsSvc RepairService
 	// membersSvc porte la gestion des membres (Zitadel) ; nil, /api/members répond 503.
 	membersSvc *members.Service
 	// membersLimit limite les écritures de membres, toutes confondues.
@@ -101,6 +103,8 @@ func NewHandler(store *watch.Store, history *repair.History, links links.LinkSou
 	h.mux.HandleFunc("/api/deployments/", h.handleDeploymentItem)
 	h.mux.HandleFunc("/api/settings", h.handleSettings)
 	h.mux.HandleFunc("/api/updates", h.handleUpdates)
+	h.mux.HandleFunc("/api/repairs", h.handleRepairs)
+	h.mux.HandleFunc("/api/repairs/", h.handleRepairApply)
 	h.mux.HandleFunc("/api/members", h.handleMembers)
 	h.mux.HandleFunc("/api/members/", h.handleMemberItem)
 	h.mux.HandleFunc("/api/settings/status", h.handleSettingsStatus)
@@ -127,11 +131,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/healthz", "/api/me", "/api/links", "/api/apps", "/api/history", "/api/metrics", "/api/events", "/api/events/stream",
 		"/api/clusters", "/api/clusters/registrations", "/api/agents/register", "/api/agents/connect", "/api/agents/ca.crt", "/api/setup",
-		"/api/deployments", "/api/settings", "/api/settings/status", "/api/settings/secrets/gitlab-token", "/api/members", "/api/updates":
+		"/api/deployments", "/api/settings", "/api/settings/status", "/api/settings/secrets/gitlab-token", "/api/members", "/api/updates", "/api/repairs":
 		h.mux.ServeHTTP(w, r)
 	default:
 		if strings.HasPrefix(r.URL.Path, "/api/deployments/") || strings.HasPrefix(r.URL.Path, "/api/clusters/") ||
-			strings.HasPrefix(r.URL.Path, "/api/members/") {
+			strings.HasPrefix(r.URL.Path, "/api/members/") || strings.HasPrefix(r.URL.Path, "/api/repairs/") {
 			h.mux.ServeHTTP(w, r)
 			return
 		}

@@ -76,6 +76,7 @@ func (h *Handler) handleHistory(w http.ResponseWriter, r *http.Request) {
 		Reason    string `json:"reason"`
 		Result    string `json:"result"`
 		DryRun    bool   `json:"dryRun"`
+		Author    string `json:"author,omitempty"`
 	}
 	out := make([]histRow, 0, len(entries))
 	for _, e := range entries {
@@ -88,6 +89,7 @@ func (h *Handler) handleHistory(w http.ResponseWriter, r *http.Request) {
 			Reason:    e.Reason,
 			Result:    e.Result,
 			DryRun:    e.DryRun,
+			Author:    e.Author,
 		})
 	}
 	writeJSON(w, http.StatusOK, out)

@@ -9,7 +9,7 @@ import (
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/watch"
 )
 
-// TestRepairerDryRunBasculeAChaud vérifie que SetDryRun change la décision suivante, sans reconstruire le réparateur.
+// TestRepairerDryRunBasculeAChaud vérifie que SetMode change la décision suivante, sans reconstruire le réparateur.
 func TestRepairerDryRunBasculeAChaud(t *testing.T) {
 	store := watch.NewStore()
 	h := NewHistory(100)
@@ -20,7 +20,7 @@ func TestRepairerDryRunBasculeAChaud(t *testing.T) {
 	r.now = func() time.Time { return now }
 	s := watch.AppState{Key: watch.AppKey{Kind: watch.KindDeployment, Namespace: "ns", Name: "app"}, Healthy: false, Reason: watch.ReasonNotReady, Since: now.Add(-15 * time.Minute)}
 
-	if !r.DryRun() {
+	if r.Mode() != ModeDryRun {
 		t.Fatal("the initial mode must be dry-run")
 	}
 	r.handle(context.Background(), s)
@@ -29,9 +29,9 @@ func TestRepairerDryRunBasculeAChaud(t *testing.T) {
 	}
 
 	// Bascule en mode actif : la décision suivante redémarre réellement.
-	r.SetDryRun(false)
-	if r.DryRun() {
-		t.Fatal("SetDryRun(false) has no effect")
+	r.SetMode(ModeActive)
+	if r.Mode() == ModeDryRun {
+		t.Fatal("SetMode(ModeActive) has no effect")
 	}
 	s.Key.Name = "app2"
 	r.handle(context.Background(), s)
@@ -40,7 +40,7 @@ func TestRepairerDryRunBasculeAChaud(t *testing.T) {
 	}
 
 	// Retour en dry-run : plus aucun redémarrage.
-	r.SetDryRun(true)
+	r.SetMode(ModeDryRun)
 	s.Key.Name = "app3"
 	r.handle(context.Background(), s)
 	if rest.count() != 1 {
