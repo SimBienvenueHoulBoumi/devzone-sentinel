@@ -63,10 +63,16 @@ Réponse :
     "name": "My App",
     "description": "Desc",
     "group": "Tools",
-    "url": "https://app.example.com/x"
+    "url": "https://app.example.com/x",
+    "roles": ["nexus", "nexus-read"],
+    "allowed": true
   }
 ]
 ```
+
+- `roles` : rôles qui ouvrent le service (un seul suffit), lus dans l'annotation `devzone.dev/roles` (séparés par des
+  virgules), sinon dans le middleware `sso-<rôle>` de l'Ingress ; absent, le service est ouvert à tout utilisateur connecté.
+- `allowed` : l'appelant porte l'un de ces rôles. Aide à l'affichage : l'accès lui-même est contrôlé par Traefik et Zitadel.
 
 Erreur 403 : `{"error":"forbidden"}`.
 
@@ -848,13 +854,18 @@ service, relu à chaque appel), facultatifs `ZITADEL_HOST` (en-tête Host si l'a
 
 ```json
 {
-  "roles": [{"key": "portal", "displayName": "Services portal"}, {"key": "superadmin", "displayName": "Superadmin"}],
+  "roles": [{"key": "portal", "displayName": "Services portal", "service": "console", "level": "use"},
+            {"key": "superadmin", "displayName": "Superadmin", "service": "console", "level": "administer"}],
   "members": [
     {"id": "2840…", "userName": "ada@example.org", "email": "ada@example.org", "displayName": "Ada Lovelace",
      "roles": ["portal"], "state": "active"}
   ]
 }
 ```
+
+`service` et `level` (`read`, `use`, `administer`) : ce que le rôle ouvre ; absents pour un rôle inconnu de la console.
+
+`self` : `true` sur le membre qui fait la demande, absent sur les autres.
 
 `state` : `active`, `inactive` (désactivé) ou `invited` (invitation envoyée, compte pas encore initialisé).
 

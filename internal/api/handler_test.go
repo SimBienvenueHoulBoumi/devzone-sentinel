@@ -368,26 +368,23 @@ func TestMeEmptyGroupsEncodeAsArray(t *testing.T) {
 	}
 }
 
+// Le contrat de base reste name/description/group/url ; allowed s'ajoute toujours, roles seulement s'il y en a.
 func TestLinksShape(t *testing.T) {
 	handler := newHandler(t)
 	handler.links = fakeLinks{items: []links.Link{
-		{Name: "A", Description: "d", Group: "G1", URL: "https://a.example.com/"},
+		{Namespace: "ns", Name: "A", Description: "d", Group: "G1", URL: "https://a.example.com/"},
+		{Name: "GitLab", URL: "https://gitlab.example.com/", Roles: []string{"gitlab-user"}},
+		{Name: "Nexus", URL: "https://nexus.example.com/", Roles: []string{"nexus", "nexus-read"}},
 	}}
 	req := httptest.NewRequest(http.MethodGet, "/api/links", nil)
-	req.Header.Set("X-Groups", "portal")
+	req.Header.Set("X-Groups", "portal,nexus-read")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
-	var body []map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatalf("invalid json: %v", err)
-	}
-	if len(body) != 1 || len(body[0]) != 4 {
-		t.Fatalf("shape=%+v want exactly name/description/group/url", body)
-	}
-	for _, k := range []string{"name", "description", "group", "url"} {
-		if _, ok := body[0][k]; !ok {
-			t.Fatalf("missing key %q in %+v", k, body[0])
-		}
+	want := `[{"name":"A","description":"d","group":"G1","url":"https://a.example.com/","allowed":true},` +
+		`{"name":"GitLab","description":"","group":"","url":"https://gitlab.example.com/","roles":["gitlab-user"],"allowed":false},` +
+		`{"name":"Nexus","description":"","group":"","url":"https://nexus.example.com/","roles":["nexus","nexus-read"],"allowed":true}]`
+	if got := strings.TrimSpace(rec.Body.String()); got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
 	}
 }
 

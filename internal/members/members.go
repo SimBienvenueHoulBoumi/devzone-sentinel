@@ -34,6 +34,9 @@ const (
 type Role struct {
 	Key         string `json:"key"`
 	DisplayName string `json:"displayName"`
+	// Service et Level : service que le rôle ouvre et niveau d'accès ; vides pour un rôle que la console ne connaît pas.
+	Service string `json:"service,omitempty"`
+	Level   Level  `json:"level,omitempty"`
 }
 
 // Member : utilisateur qui a un accès (grant) au projet de la plateforme.
@@ -44,6 +47,8 @@ type Member struct {
 	DisplayName string   `json:"displayName"`
 	Roles       []string `json:"roles"`
 	State       State    `json:"state"`
+	// Self : le membre est l'utilisateur connecté.
+	Self bool `json:"self,omitempty"`
 	// grantID : autorisation du membre sur le projet ; jamais exposée.
 	grantID string
 }
@@ -120,7 +125,7 @@ type Overview struct {
 }
 
 // List renvoie les rôles du projet et les membres de la plateforme.
-func (s *Service) List(ctx context.Context) (Overview, error) {
+func (s *Service) List(ctx context.Context, actor Actor) (Overview, error) {
 	roles, err := s.dir.Roles(ctx)
 	if err != nil {
 		return Overview{}, err
@@ -141,9 +146,14 @@ func (s *Service) List(ctx context.Context) (Overview, error) {
 		if members[i].Roles == nil {
 			members[i].Roles = []string{}
 		}
+		members[i].Self = isSelf(actor, members[i])
 	}
 	if roles == nil {
 		roles = []Role{}
+	}
+	for i := range roles {
+		a := serviceAccess[roles[i].Key]
+		roles[i].Service, roles[i].Level = a.service, a.level
 	}
 	if members == nil {
 		members = []Member{}
@@ -197,6 +207,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, id string, ch Change)
 		return Member{}, err
 	}
 	self := isSelf(actor, m)
+	m.Self = self
 	if ch.Roles != nil {
 		roles, err := s.checkRoles(ctx, *ch.Roles)
 		if err != nil {

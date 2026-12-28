@@ -53,6 +53,21 @@ func membersRequest(h http.Handler, method, path, body, groups string) *httptest
 	return rec
 }
 
+// La console marque la ligne de l'utilisateur connecté, d'après les en-têtes du proxy.
+func TestMembersMarksTheCaller(t *testing.T) {
+	h, _ := membersHandler()
+	var overview members.Overview
+	rec := membersRequest(h, http.MethodGet, "/api/members", "", "superadmin")
+	if err := json.Unmarshal(rec.Body.Bytes(), &overview); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range overview.Members {
+		if m.Self != (m.ID == "u1") {
+			t.Errorf("%s self = %v", m.ID, m.Self)
+		}
+	}
+}
+
 func TestMembersListAndInvite(t *testing.T) {
 	h, dir := membersHandler()
 	rec := membersRequest(h, http.MethodGet, "/api/members", "", "superadmin")
