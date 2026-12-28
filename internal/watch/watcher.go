@@ -19,11 +19,16 @@ import (
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/events"
 )
 
+// recheckEvery : réévaluation même sans événement de Kubernetes. Sans elle, un service qui cesse de répondre pendant
+// que rien d'autre ne bouge n'atteint jamais son délai et reste affiché sain. Lecture du cache local seulement.
+const recheckEvery = 15 * time.Second
+
 // Watcher watches cluster workloads and keeps a Store up to date.
 type Watcher struct {
 	store         *Store
 	notReadyAfter time.Duration
 	now           func() time.Time
+	recheckEvery  time.Duration
 
 	factory   informers.SharedInformerFactory
 	depLister appslisters.DeploymentLister
@@ -56,6 +61,7 @@ func NewWatcher(client kubernetes.Interface, store *Store, notReadyAfter time.Du
 		store:         store,
 		notReadyAfter: notReadyAfter,
 		now:           time.Now,
+		recheckEvery:  recheckEvery,
 		factory:       factory,
 		depLister:     factory.Apps().V1().Deployments().Lister(),
 		stsLister:     factory.Apps().V1().StatefulSets().Lister(),
@@ -118,8 +124,16 @@ func (w *Watcher) Run(ctx context.Context) error {
 	}
 	// Initial evaluation.
 	w.syncAll()
-	<-ctx.Done()
-	return nil
+	ticker := time.NewTicker(w.recheckEvery)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+			w.syncAll()
+		}
+	}
 }
 
 func (w *Watcher) handleChange() {

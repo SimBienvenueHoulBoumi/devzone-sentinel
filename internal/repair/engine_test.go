@@ -188,6 +188,65 @@ func TestOutOfMemoryIsItsOwnCause(t *testing.T) {
 	}
 }
 
+// Vu sur un vrai cluster : entre deux arrêts, le manque de mémoire se lit parfois comme un simple plantage.
+func TestOutOfMemoryStaysTheCause(t *testing.T) {
+	b := newBench(t)
+	key := app("shop", "oom")
+	for i := range 14 {
+		b.store.Update(watch.AppState{Key: key, Reason: watch.ReasonCrashLoopBackOff, Since: b.at, OutOfMemory: i%3 == 0})
+		b.wait(1)
+	}
+	if p := b.problem("oom"); p.Cause != CauseOutOfMemory || len(b.agent.asked) != 0 {
+		t.Errorf("problem = %+v, asked = %v", p, b.agent.asked)
+	}
+	b.set(key, watch.ReasonErrImagePull)
+	b.wait(1)
+	if p := b.problem("oom"); p.Cause != CauseImageMissing {
+		t.Errorf("cause = %s", p.Cause)
+	}
+}
+
+type frozenAgent struct{}
+
+func (frozenAgent) State(ctx context.Context) (AgentState, error) {
+	<-ctx.Done()
+	return AgentState{}, ctx.Err()
+}
+func (frozenAgent) Repair(ctx context.Context, _, _ string) (string, error) {
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+type frozenRestarter struct{ fakeRestarter }
+
+func (*frozenRestarter) CanRestart(ctx context.Context, _ watch.AppKey) bool {
+	<-ctx.Done()
+	return false
+}
+
+func TestAFrozenClusterDoesNotBlockTheStatus(t *testing.T) {
+	b := newBench(t)
+	b.readFor = 20 * time.Millisecond
+	b.agent.st = AgentState{}
+	for _, name := range []string{"a", "b", "c"} {
+		b.set(app("shop", name), watch.ReasonNotReady)
+	}
+	b.wait(1)
+	b.WithAgent(frozenAgent{})
+	b.restarter = &frozenRestarter{}
+	b.at = b.at.Add(agentStateFor)
+	done := make(chan Status, 1)
+	go func() { done <- b.Status(context.Background()) }()
+	select {
+	case st := <-done:
+		if len(st.Problems) != 3 || st.AgentConnected || st.Problems[0].Unavailable != UnavailableDisconnected {
+			t.Errorf("status = %+v", st)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the status waits for a cluster that does not answer")
+	}
+}
+
 func TestAlertOnlyTargetsAreNeverTouched(t *testing.T) {
 	b := newBench(t)
 	db := watch.AppState{Key: app("gitlab", "db"), Reason: watch.ReasonNotReady, Since: b.at, PodLabels: map[string]string{"cnpg.io/cluster": "db"}}

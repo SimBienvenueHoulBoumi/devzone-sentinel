@@ -87,6 +87,10 @@ func (r *Repairer) observe(s watch.AppState, cause Cause, now time.Time) *incide
 			inc = &incident{id: incidentID(s.Key, start), startedAt: start}
 			r.incidents[s.Key] = inc
 		}
+		// Entre deux arrêts par manque de mémoire, Kubernetes ne montre parfois qu'un plantage : la cause reste.
+		if inc.cause == CauseOutOfMemory && cause == CauseCrash {
+			cause = CauseOutOfMemory
+		}
 		inc.state, inc.cause, inc.healthySince = s, cause, time.Time{}
 		return inc
 	}

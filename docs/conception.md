@@ -26,6 +26,9 @@ par tickets séparés.
   est redémarré par la sentinelle, avec ses droits par namespace.
 - **Résultat** lu sur le cluster : sans retour à la normale en 15 minutes, aucune autre action automatique pour cet
   incident, et une alerte.
+- **Cluster qui ne répond plus** : les lectures sont bornées à 3 secondes. Dans le doute, l'agent est dit déconnecté et
+  rien n'est réparé.
+- **Service bloqué en silence** : les charges sont réévaluées toutes les 15 secondes, même sans événement de Kubernetes.
 - **Panne générale** (nœud pas prêt, ou quatre pannes en cinq minutes) : une alerte, aucune action automatique. Zitadel
   en panne : lui seul est réparé.
 - Redémarrage : `rollout restart` (annotation `kubectl.kubernetes.io/restartedAt` sur le gabarit de pods), jamais de

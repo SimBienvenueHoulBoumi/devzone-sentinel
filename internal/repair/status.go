@@ -84,6 +84,8 @@ func (r *Repairer) Status(ctx context.Context) Status {
 	}
 	r.mu.Unlock()
 	// Hors du verrou : la question des droits passe par l'API de Kubernetes.
+	ctx, cancel := context.WithTimeout(ctx, r.readFor)
+	defer cancel()
 	for i, inc := range keys {
 		if out.Problems[i].Action != "" {
 			out.Problems[i].Unavailable = r.unavailable(ctx, st, out.Problems[i].Action, inc.state.Key)
