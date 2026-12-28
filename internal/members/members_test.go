@@ -56,7 +56,7 @@ func newFake() *fakeDirectory {
 var admin = Actor{User: "admin", Email: "admin@example.org"}
 
 func TestListSortsMembersAndRoles(t *testing.T) {
-	got, err := NewService(newFake()).List(context.Background())
+	got, err := NewService(newFake()).List(context.Background(), Actor{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestListSortsMembersAndRoles(t *testing.T) {
 func TestListTellsWhatEachRoleOpens(t *testing.T) {
 	f := newFake()
 	f.roles = append(f.roles, Role{Key: "nexus-read"}, Role{Key: "custom"})
-	got, err := NewService(f).List(context.Background())
+	got, err := NewService(f).List(context.Background(), Actor{})
 	if err != nil {
 		t.Fatal(err)
 	}

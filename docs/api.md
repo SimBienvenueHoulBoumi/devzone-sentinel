@@ -865,6 +865,8 @@ service, relu à chaque appel), facultatifs `ZITADEL_HOST` (en-tête Host si l'a
 
 `service` et `level` (`read`, `use`, `administer`) : ce que le rôle ouvre ; absents pour un rôle inconnu de la console.
 
+`self` : `true` sur le membre qui fait la demande, absent sur les autres.
+
 `state` : `active`, `inactive` (désactivé) ou `invited` (invitation envoyée, compte pas encore initialisé).
 
 ### `POST /api/members`
