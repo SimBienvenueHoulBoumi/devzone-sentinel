@@ -672,17 +672,18 @@ Réservé à `superadmin` (sinon 403).
 ```
 
 - `cause` : `crash`, `not_ready`, `image_missing`, `out_of_memory`, `out_of_sync` (module), `disk_full` (nœud) ;
-- `action` : `Restart`, `Resync`, `Rollback`, `SetMemory`, `CleanImages` ; absente quand seule l'alerte est possible ;
+- `action` : `Restart`, `Resync`, `Rollback` (console seulement), `SetMemory` (GitLab et console) ; absente quand seule
+  l'alerte est possible ;
 - `decision` : `automatic`, `approval` (accord d'un superadmin) ou `alert_only` ;
 - `held` : l'action automatique attend (`general_failure`, `identity_down`) ;
-- `unavailable` : l'action ne peut pas partir (`agent_disconnected`, `agent_not_allowed`, `agent_too_old`,
-  `not_supported_yet`) ;
+- `unavailable` : l'action ne peut pas partir (`agent_disconnected`, `agent_not_allowed`, `agent_too_old`) ;
 - `attempt.state` : `running`, `repaired`, `not_repaired`, `refused`, avec `reason` ;
 - `generalFailure` : `{ "reason": "node_not_ready" | "many_failures", "detail", "since" }`.
 
 `POST /api/repairs/{id}/apply` lance l'action de l'incident, une seule fois, et répond 202. Refus en 409 : `expired`
 (incident terminé), `already_applied`, `repairs_off`, `alert_only`, `busy`, ou une valeur de `unavailable`
-(`not_installed_by_devzone` compris). Échec de l'action : 502 `repair_failed`. Chaque étape est publiée dans le flux
+(`not_installed_by_devzone` compris), ou un refus de l'agent : `no_previous_version`, `no_memory_limit`,
+`limit_reached` (limite de mémoire déjà au plafond). Échec de l'action : 502 `repair_failed`. Chaque étape est publiée dans le flux
 des événements (`repair`).
 
 ### Réglages : `/api/settings`

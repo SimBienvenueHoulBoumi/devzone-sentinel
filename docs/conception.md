@@ -20,8 +20,9 @@ par tickets séparés.
 - **Incident** : de la première panne d'une cible à deux minutes de bonne santé. Un pod qui plante en boucle redevient
   sain quelques secondes à chaque relance : l'incident, lui, continue.
 - **Cause et action** : plantage ou service pas prêt (redémarrage), module désynchronisé (resynchronisation), seules
-  actions automatiques ; image introuvable (version précédente), mémoire insuffisante (nouvelle limite), disque presque
-  plein (nettoyage des images), proposées à un superadmin.
+  actions automatiques ; image introuvable de la console (version précédente), mémoire insuffisante de GitLab ou
+  de la console (limite relevée), proposées à un superadmin. Ailleurs, et pour un disque presque plein, l'alerte
+  seule : un module peut ne plus relire ses données avec une ancienne version, et le kubelet nettoie déjà les images.
 - **Qui agit** : l'agent du cluster de la console, par instruction signée ; ce qu'il n'a pas installé (Traefik, Zitadel)
   est redémarré par la sentinelle, avec ses droits par namespace.
 - **Résultat** lu sur le cluster : sans retour à la normale en 15 minutes, aucune autre action automatique pour cet

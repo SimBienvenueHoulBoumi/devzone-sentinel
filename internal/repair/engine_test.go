@@ -156,15 +156,15 @@ func TestARepairWithoutEffectIsNotRepeated(t *testing.T) {
 
 func TestAMissingImageWaitsForAnApproval(t *testing.T) {
 	b := newBench(t)
-	key := app("gitlab", "web")
+	key := app("devzone-sentinel", "sentinel-web")
 	for range 15 {
 		b.set(key, watch.ReasonErrImagePull)
 		b.wait(1)
 		b.set(key, watch.ReasonImagePullBackOff)
 		b.wait(1)
 	}
-	p := b.problem("web")
-	if p.Cause != CauseImageMissing || p.Action != ActionRollback || p.Decision != DecisionApproval || p.Unavailable != UnavailableNotYet {
+	p := b.problem("sentinel-web")
+	if p.Cause != CauseImageMissing || p.Action != ActionRollback || p.Decision != DecisionApproval || p.Unavailable != UnavailableTooOld {
 		t.Errorf("problem = %+v", p)
 	}
 	if len(b.agent.asked)+b.rest.count() != 0 {
@@ -177,13 +177,59 @@ func TestAMissingImageWaitsForAnApproval(t *testing.T) {
 	if err := b.Apply(context.Background(), p.ID, "ada"); !errors.As(err, &unavailable) {
 		t.Errorf("apply = %v", err)
 	}
+	// Un agent à jour : l'accord part, une seule fois.
+	b.agent.st.Kinds = append(b.agent.st.Kinds, "rollback", "set-memory")
+	b.wait(1)
+	if err := b.Apply(context.Background(), p.ID, "ada"); err != nil {
+		t.Fatal(err)
+	}
+	if want := "kind=rollback;namespace=devzone-sentinel;workload=Deployment/sentinel-web ada"; len(b.agent.asked) != 1 || b.agent.asked[0] != want {
+		t.Errorf("asked = %v, want %s", b.agent.asked, want)
+	}
+	if err := b.Apply(context.Background(), p.ID, "ada"); !errors.Is(err, ErrAlreadyApplied) {
+		t.Errorf("second apply = %v", err)
+	}
+}
+
+func TestWhichActionForWhichTarget(t *testing.T) {
+	r := newBench(t).Repairer
+	web, gitlab := app("devzone-sentinel", "sentinel-web"), watch.AppKey{Kind: watch.KindStatefulSet, Namespace: "gitlab", Name: "devzone-gitlab"}
+	for _, tt := range []struct {
+		cause Cause
+		key   watch.AppKey
+		want  Action
+	}{
+		{CauseImageMissing, web, ActionRollback}, {CauseOutOfMemory, web, ActionSetMemory},
+		{CauseImageMissing, gitlab, ""}, {CauseOutOfMemory, gitlab, ActionSetMemory},
+		{CauseImageMissing, app("devzone-sentinel", "other"), ""}, {CauseOutOfMemory, app("shop", "cart"), ""},
+		{CauseDiskFull, watch.AppKey{Kind: KindNode, Name: "n1"}, ""}, {CauseCrash, app("shop", "cart"), ActionRestart},
+	} {
+		if got := r.planFor(tt.cause, tt.key).action; got != tt.want {
+			t.Errorf("%s on %s: %q, want %q", tt.cause, tt.key.Name, got, tt.want)
+		}
+	}
+}
+
+func TestARefusalOfTheAgentKeepsItsReason(t *testing.T) {
+	b := newBench(t)
+	b.agent.st.Kinds = []string{"set-memory"}
+	b.agent.err = &UnavailableError{Reason: UnavailableLimitReached}
+	b.store.Update(watch.AppState{Key: app("devzone-sentinel", "sentinel"), Reason: watch.ReasonCrashLoopBackOff, Since: b.at, OutOfMemory: true})
+	b.wait(1)
+	var unavailable *UnavailableError
+	if err := b.Apply(context.Background(), b.problem("sentinel").ID, "ada"); !errors.As(err, &unavailable) || unavailable.Reason != UnavailableLimitReached {
+		t.Errorf("apply = %v", err)
+	}
+	if a := b.problem("sentinel").Attempt; a == nil || a.State != AttemptRefused || !strings.Contains(a.Reason, UnavailableLimitReached) {
+		t.Errorf("attempt = %+v", a)
+	}
 }
 
 func TestOutOfMemoryIsItsOwnCause(t *testing.T) {
 	b := newBench(t)
-	b.store.Update(watch.AppState{Key: app("gitlab", "web"), Reason: watch.ReasonCrashLoopBackOff, OutOfMemory: true, Since: b.at})
+	b.store.Update(watch.AppState{Key: app("devzone-sentinel", "sentinel-web"), Reason: watch.ReasonCrashLoopBackOff, OutOfMemory: true, Since: b.at})
 	b.wait(15)
-	if p := b.problem("web"); p.Cause != CauseOutOfMemory || p.Decision != DecisionApproval || len(b.agent.asked) != 0 {
+	if p := b.problem("sentinel-web"); p.Cause != CauseOutOfMemory || p.Decision != DecisionApproval || len(b.agent.asked) != 0 {
 		t.Errorf("problem = %+v, asked %v", p, b.agent.asked)
 	}
 }
@@ -397,12 +443,15 @@ func TestAnInstallationIsNotAFailure(t *testing.T) {
 	}
 }
 
-func TestADiskAlmostFullIsProposed(t *testing.T) {
+func TestADiskAlmostFullIsOnlyAnAlert(t *testing.T) {
 	b := newBench(t)
 	b.agent.st.DisksFull = []string{"n1"}
 	b.wait(12)
-	if p := b.problem("n1"); p.Action != ActionCleanImages || p.Decision != DecisionApproval {
+	if p := b.problem("n1"); p.Action != "" || p.Decision != DecisionAlertOnly {
 		t.Errorf("problem = %+v", p)
+	}
+	if n := b.count(events.SeverityWarning, "manual work needed"); n != 1 {
+		t.Errorf("%d alerts, want 1", n)
 	}
 	b.agent.st.DisksFull = nil
 	b.wait(4)
