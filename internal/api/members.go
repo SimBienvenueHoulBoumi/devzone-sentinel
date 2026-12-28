@@ -64,7 +64,7 @@ func (h *Handler) handleMembers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet {
-		overview, err := h.membersSvc.List(r.Context())
+		overview, err := h.membersSvc.List(r.Context(), membersActor(r))
 		if err != nil {
 			writeMembersError(w, err)
 			return

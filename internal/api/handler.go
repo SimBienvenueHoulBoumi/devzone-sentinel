@@ -159,6 +159,12 @@ func (h *Handler) handleMe(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// linkView : lien et droit de l'appelant sur le service.
+type linkView struct {
+	links.Link
+	Allowed bool `json:"allowed"`
+}
+
 func (h *Handler) handleLinks(w http.ResponseWriter, r *http.Request) {
 	groups := h.groups(r)
 	if !canPortalOrSupervise(groups) {
@@ -166,10 +172,10 @@ func (h *Handler) handleLinks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Un tableau vide doit sortir en "[]" et non en "null" : le frontend itère sur la liste.
-	out := []links.Link{}
+	out := []linkView{}
 	if h.links != nil {
-		if found := h.links.Links(); found != nil {
-			out = found
+		for _, l := range h.links.Links() {
+			out = append(out, linkView{Link: l, Allowed: l.AllowedFor(groups)})
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
