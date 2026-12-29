@@ -75,3 +75,31 @@ func (b *Bus) Prune(retention time.Duration) int {
 	b.ring = kept
 	return removed
 }
+
+// CloseOpen clôt par leur fin habituelle les alertes encore ouvertes et renvoie leur nombre. À appeler au démarrage,
+// avant tout producteur.
+// Pourquoi : l'état des pannes n'est gardé qu'en mémoire. Un problème réglé pendant l'arrêt de la console n'aurait
+// jamais de fin ; un problème toujours présent est signalé de nouveau par les producteurs.
+func (b *Bus) CloseOpen(message string) int {
+	open := map[openKey]bool{}
+	var order []openKey
+	for _, e := range b.Snapshot() {
+		if _, ok := pairEnd[e.Kind]; ok {
+			if k := (openKey{e.Kind, e.Subject}); !open[k] {
+				open[k] = true
+				order = append(order, k)
+			}
+		} else if start, ok := pairStart[e.Kind]; ok {
+			delete(open, openKey{start, e.Subject})
+		}
+	}
+	closed := 0
+	for _, k := range order {
+		if open[k] {
+			delete(open, k) // rouverte plus tard, une alerte figure deux fois dans order
+			b.Publish(Event{Source: SourceSentinel, Kind: pairEnd[k.start], Severity: SeverityInfo, Subject: k.subject, Message: message})
+			closed++
+		}
+	}
+	return closed
+}
