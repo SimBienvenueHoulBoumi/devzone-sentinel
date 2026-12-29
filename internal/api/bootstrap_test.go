@@ -269,6 +269,19 @@ func TestBaseModuleRemovalEndToEnd(t *testing.T) {
 		t.Errorf("POST on a module: %d", rec.Code)
 	}
 
+	for query, want := range map[string]struct {
+		code   int
+		reason string
+	}{
+		"harbor?data=erase":           {http.StatusConflict, "not_erasable"},
+		"harbor?data=all":             {http.StatusBadRequest, "bad_request"},
+		"harbor?data=":                {http.StatusBadRequest, "bad_request"},
+		"harbor?data=keep&data=erase": {http.StatusBadRequest, "bad_request"},
+	} {
+		if rec := del(query, "superadmin"); rec.Code != want.code || !strings.Contains(rec.Body.String(), want.reason) {
+			t.Errorf("%s: %d %s", query, rec.Code, rec.Body.String())
+		}
+	}
 	if rec := del("harbor", "superadmin"); rec.Code != http.StatusAccepted {
 		t.Fatalf("DELETE module: %d %s", rec.Code, rec.Body.String())
 	}

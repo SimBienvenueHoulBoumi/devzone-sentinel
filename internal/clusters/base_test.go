@@ -3,6 +3,8 @@ package clusters
 import (
 	"strings"
 	"testing"
+
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/events"
 )
 
 func TestValidBase(t *testing.T) {
@@ -36,5 +38,29 @@ func TestValidBase(t *testing.T) {
 func TestHeartbeatRejectsInvalidBase(t *testing.T) {
 	if err := ValidateAgentInfo(AgentInfo{Base: &Base{Phase: "hacked"}}); err != ErrInvalid {
 		t.Errorf("err = %v, want ErrInvalid", err)
+	}
+}
+
+func TestServiceEventsOpenAndCloseOnce(t *testing.T) {
+	st := map[string]bool{}
+	bad := &Base{Modules: []ModuleStatus{{Name: "gitlab", Attention: true, Message: "secret lost"}, {Name: "nexus"}}}
+	got := serviceEvents("local", st, bad)
+	if len(got) != 1 || got[0].Kind != events.KindAppUnhealthy || got[0].Subject != "local/gitlab" || !strings.Contains(got[0].Message, "secret lost") {
+		t.Fatalf("events = %+v", got)
+	}
+	if got := serviceEvents("local", st, bad); len(got) != 0 {
+		t.Errorf("same alert published twice: %+v", got)
+	}
+	// A heartbeat without the base says nothing: the alert stays.
+	if got := serviceEvents("local", st, nil); len(got) != 0 {
+		t.Errorf("without base: %+v", got)
+	}
+	// Fixed, or removed from the cluster: closed once.
+	got = serviceEvents("local", st, &Base{})
+	if len(got) != 1 || got[0].Kind != events.KindAppRecovered || got[0].Subject != "local/gitlab" {
+		t.Errorf("events = %+v", got)
+	}
+	if got := serviceEvents("local", st, &Base{}); len(got) != 0 {
+		t.Errorf("closed twice: %+v", got)
 	}
 }

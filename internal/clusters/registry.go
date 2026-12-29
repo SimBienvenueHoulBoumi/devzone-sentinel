@@ -94,6 +94,8 @@ type presence struct {
 	reported string
 	// health : faits de santé déjà publiés (pression en cours, OOMKilled et évictions vus).
 	health healthState
+	// attention : services dont l'alerte est ouverte.
+	attention map[string]bool
 }
 
 // Registry tient le registre des clusters : enregistrements en attente, échange des jetons, présence des agents.
@@ -297,6 +299,12 @@ func (r *Registry) Heartbeat(cluster Cluster, info AgentInfo) error {
 	}
 	if r.bus != nil {
 		for _, ev := range healthEvents(cluster.Name, &p.health, info.Health, r.started) {
+			r.bus.Publish(ev)
+		}
+		if p.attention == nil {
+			p.attention = map[string]bool{}
+		}
+		for _, ev := range serviceEvents(cluster.Name, p.attention, info.Base) {
 			r.bus.Publish(ev)
 		}
 	}
