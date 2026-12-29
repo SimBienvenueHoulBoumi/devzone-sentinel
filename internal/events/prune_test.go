@@ -1,6 +1,7 @@
 package events
 
 import (
+	"maps"
 	"testing"
 	"time"
 )
@@ -108,5 +109,34 @@ func TestBusPrune(t *testing.T) {
 	defer cancel()
 	if len(replay) != 0 {
 		t.Fatalf("replay after %s = %v, want empty", kept.ID, kinds(replay))
+	}
+}
+
+func TestCloseOpenEndsWhatARestartLeftOpen(t *testing.T) {
+	b := NewBus(50, time.Now)
+	b.Restore([]Event{
+		daysAgo(9, KindAppUnhealthy, "a/fixed"), daysAgo(8, KindAppRecovered, "a/fixed"),
+		daysAgo(7, KindAppUnhealthy, "a/again"), daysAgo(6, KindAppRecovered, "a/again"), daysAgo(5, KindAppUnhealthy, "a/again"),
+		daysAgo(4, KindAppUnhealthy, "a/twice"), daysAgo(3, KindAppUnhealthy, "a/twice"),
+		daysAgo(2, KindSaturationStart, "node"), daysAgo(2, KindNodePressureStart, "lab-1/n1/DiskPressure"),
+		daysAgo(1, KindOOMKill, "lab-1/a/pod"),
+	})
+	before := len(b.Snapshot())
+	if n := b.CloseOpen("restart"); n != 4 {
+		t.Fatalf("closed = %d, want 4", n)
+	}
+	got := map[string]Kind{}
+	for _, e := range b.Snapshot()[before:] {
+		if e.Severity != SeverityInfo || e.Message != "restart" {
+			t.Errorf("end = %+v", e)
+		}
+		got[e.Subject] = e.Kind
+	}
+	want := map[string]Kind{"a/again": KindAppRecovered, "a/twice": KindAppRecovered, "node": KindSaturationEnd, "lab-1/n1/DiskPressure": KindNodePressureEnd}
+	if !maps.Equal(got, want) {
+		t.Errorf("ends = %v, want %v", got, want)
+	}
+	if n := b.CloseOpen("restart"); n != 0 {
+		t.Errorf("second call closed %d alerts", n)
 	}
 }

@@ -69,6 +69,9 @@ func main() {
 		// Un instantané illisible ne doit pas empêcher le démarrage : on repart à vide.
 		logger.Warn("events snapshot ignored", "err", err)
 	}
+	if n := bus.CloseOpen("closed at console restart, raised again if it persists"); n > 0 {
+		logger.Info("open alerts closed at start-up", "count", n)
+	}
 
 	store := watch.NewStore()
 	watcher := watch.NewWatcher(client, store, cfg.NotReadyAfter).WithEvents(bus)
