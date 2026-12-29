@@ -9,6 +9,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/audit"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/clusters"
 )
 
@@ -168,6 +169,11 @@ func (h *Handler) serveAgent(ctx context.Context, conn *websocket.Conn, cluster 
 			}
 		case "remove-module":
 			if h.auditSvc == nil || !h.auditSvc.Enabled() || h.auditSvc.HandleRemoval(cluster.ID, cluster.Name, data) != nil {
+				_ = conn.Close(websocket.StatusPolicyViolation, "invalid message")
+				return
+			}
+		case audit.StandbyType:
+			if h.auditSvc == nil || !h.auditSvc.Enabled() || h.auditSvc.HandleStandby(cluster.ID, cluster.Name, data) != nil {
 				_ = conn.Close(websocket.StatusPolicyViolation, "invalid message")
 				return
 			}

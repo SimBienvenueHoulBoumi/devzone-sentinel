@@ -181,3 +181,13 @@ func podWaiting(ns, name, rsName, reason string, labels map[string]string) corev
 }
 
 func boolPtr(v bool) *bool { return &v }
+
+// A service put to sleep wants 0 replicas: it is not a failure, however long it lasts.
+func TestEvaluateAsleepIsHealthy(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	dep := deployment("ns", "app", 0, 0)
+	prev := &AppState{Key: keyOf(dep), Healthy: true, Reason: reasonNotReadyPending, Since: now.Add(-24 * time.Hour)}
+	if got := Evaluate(dep, nil, prev, now, 10*time.Minute); !got.Healthy || got.Reason != "" {
+		t.Errorf("state = %+v, want healthy", got)
+	}
+}

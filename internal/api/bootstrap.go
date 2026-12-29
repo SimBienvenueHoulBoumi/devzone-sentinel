@@ -13,12 +13,13 @@ import (
 const bootstrapBodyLimit = 4 << 10
 
 // bootstrapState est la réponse de GET /api/clusters/{id}/bootstrap : catalogue, mémoire d'Argo CD
-// dernière demande et dernier retrait de module. L'avancement (phase, modules) vient de la vue du cluster (champ base).
+// dernière demande, dernier retrait et dernière mise en veille de module. L'avancement (phase, modules) vient de la vue du cluster (champ base).
 type bootstrapState struct {
 	Catalog           []audit.Module          `json:"catalog"`
 	ArgoCDMemoryBytes int64                   `json:"argocdMemoryBytes"`
 	Request           *audit.BootstrapRequest `json:"request"`
 	Removal           *audit.RemovalRequest   `json:"removal"`
+	Standby           *audit.StandbyRequest   `json:"standby"`
 }
 
 // handleClusterBootstrap routes /api/clusters/{id}/bootstrap: GET (portal or superadmin) reads the catalog and
@@ -62,6 +63,9 @@ func (h *Handler) handleClusterBootstrap(w http.ResponseWriter, r *http.Request,
 		}
 		if rem, ok := h.auditSvc.Removal(clusterID); ok {
 			state.Removal = &rem
+		}
+		if req, ok := h.auditSvc.Standby(clusterID); ok {
+			state.Standby = &req
 		}
 		writeJSON(w, http.StatusOK, state)
 		return
@@ -122,6 +126,46 @@ func (h *Handler) handleBootstrapModule(w http.ResponseWriter, r *http.Request, 
 	})
 }
 
+// handleModuleStandby routes PUT /api/clusters/{id}/bootstrap/modules/{name}/standby (superadmin): asks the
+// connected agent to put the module to sleep or to wake it up.
+func (h *Handler) handleModuleStandby(w http.ResponseWriter, r *http.Request, clusterID, module string) {
+	if r.Method != http.MethodPut {
+		w.Header().Set("Allow", "PUT")
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		return
+	}
+	if !h.groups(r)["superadmin"] {
+		writeError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	if h.registry == nil || h.auditSvc == nil || !h.auditSvc.Enabled() {
+		writeError(w, http.StatusServiceUnavailable, "unavailable")
+		return
+	}
+	raw, ok := readLimitedBody(w, r, bootstrapBodyLimit)
+	if !ok {
+		return
+	}
+	var body struct {
+		Asleep *bool `json:"asleep"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil || body.Asleep == nil {
+		writeError(w, http.StatusBadRequest, "bad_request")
+		return
+	}
+	ins, err := h.auditSvc.RequestStandby(r.Context(), clusterID, deployAuthor(r), module, *body.Asleep)
+	if err != nil {
+		h.writeBootstrapError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{
+		"instructionId": ins.ID,
+		"expiresAt":     ins.ExpiresAt,
+	})
+}
+
 // writeBootstrapError translates the bootstrap refusals into status codes the console can explain.
 func (h *Handler) writeBootstrapError(w http.ResponseWriter, err error) {
 	switch {
@@ -135,6 +179,8 @@ func (h *Handler) writeBootstrapError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "bootstrap_not_allowed")
 	case errors.Is(err, audit.ErrModuleNotInstalled):
 		writeError(w, http.StatusConflict, "module_not_installed")
+	case errors.Is(err, audit.ErrStandbyUnsupported):
+		writeError(w, http.StatusConflict, "standby_unsupported")
 	case errors.Is(err, audit.ErrInsufficientMemory):
 		writeError(w, http.StatusConflict, "insufficient_memory")
 	default:
