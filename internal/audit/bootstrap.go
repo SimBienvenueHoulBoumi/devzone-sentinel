@@ -276,7 +276,8 @@ func (s *Service) HandleBootstrap(clusterID, clusterName string, data []byte) er
 			ev.Severity = events.SeverityInfo
 			ev.Message = fmt.Sprintf("base bootstrap started on cluster %q: %s", clusterName, strings.Join(req.Modules, ", "))
 		} else {
-			ev.Severity = events.SeverityWarning
+			// Un refus n'a pas de fin : en « cluster », il resterait affiché comme un problème en cours.
+			ev.Kind, ev.Severity = events.KindInfo, events.SeverityWarning
 			ev.Message = fmt.Sprintf("base bootstrap refused by cluster %q: %s", clusterName, msg.Error)
 		}
 		s.bus.Publish(ev)
@@ -383,7 +384,8 @@ func (s *Service) HandleRemoval(clusterID, clusterName string, data []byte) erro
 			ev.Severity = events.SeverityInfo
 			ev.Message = fmt.Sprintf("base module %q removed from cluster %q", req.Module, clusterName)
 		} else {
-			ev.Severity = events.SeverityWarning
+			// Un refus n'a pas de fin : en « cluster », il resterait affiché comme un problème en cours.
+			ev.Kind, ev.Severity = events.KindInfo, events.SeverityWarning
 			ev.Message = fmt.Sprintf("base module removal refused by cluster %q: %s", clusterName, msg.Error)
 		}
 		s.bus.Publish(ev)

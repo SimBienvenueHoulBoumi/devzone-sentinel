@@ -234,3 +234,40 @@ func TestTokenBucketRefillsOverTime(t *testing.T) {
 		t.Fatalf("the refill went over the capacity")
 	}
 }
+
+// Pourquoi : la liste des alertes encore vues remplace une fin perdue ; elle ne doit rien fermer d'autre que celles de sa sonde.
+func TestProbeConfirmsItsOpenAlerts(t *testing.T) {
+	h, bus := newEventsHandler(t, probeToken)
+	for _, p := range []string{"access", "http"} {
+		rec := postProbe(h, bearer(probeToken), `{"probe":"`+p+`","kind":"app_unhealthy","severity":"critical","subject":"`+p+`","message":"down"}`)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("status=%d", rec.Code)
+		}
+	}
+	rec := postProbe(h, bearer(probeToken), `{"probe":"access","open":[{"kind":"saturation_start","severity":"warning","subject":"node","message":"full"}]}`)
+	if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusOK || got != `{"closed":1,"opened":1}` {
+		t.Fatalf("status=%d body=%s", rec.Code, got)
+	}
+	if e := bus.Recent(1)[0]; e.Kind != events.KindAppRecovered || e.Subject != "access" {
+		t.Errorf("last event = %+v", e)
+	}
+	before := len(bus.Recent(100))
+	alert := `{"kind":"app_unhealthy","severity":"critical","subject":"s","message":"m"}`
+	for name, body := range map[string]string{
+		"bad probe":    `{"probe":"../x","open":[]}`,
+		"end kind":     `{"probe":"access","open":[{"kind":"app_recovered","severity":"info","subject":"s","message":"m"}]}`,
+		"console kind": `{"probe":"access","open":[{"kind":"node_pressure_start","severity":"info","subject":"s","message":"m"}]}`,
+		"no subject":   `{"probe":"access","open":[{"kind":"app_unhealthy","severity":"info","message":"m"}]}`,
+		"too many":     `{"probe":"access","open":[` + strings.Repeat(alert+",", probeOpenMax) + alert + `]}`,
+	} {
+		if rec := postProbe(h, bearer(probeToken), body); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: status=%d, want 400", name, rec.Code)
+		}
+	}
+	if rec := postProbe(h, bearer("jeton-faux"), `{"probe":"http","open":[]}`); rec.Code != http.StatusUnauthorized {
+		t.Errorf("wrong token: status=%d", rec.Code)
+	}
+	if n := len(bus.Recent(100)); n != before {
+		t.Errorf("a refused list published %d events", n-before)
+	}
+}

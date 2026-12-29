@@ -24,6 +24,9 @@ const (
 	eventsMaxLimit = 1000
 	// probeBodyLimit borne le corps de POST /api/events : un événement de sonde tient largement dans 4 Kio.
 	probeBodyLimit = 4 << 10
+	// probeOpenLimit et probeOpenMax bornent la liste des alertes ouvertes d'une sonde.
+	probeOpenLimit = 128 << 10
+	probeOpenMax   = 100
 	// probeRatePerMinute est le débit maximal de POST /api/events, toutes sondes confondues.
 	probeRatePerMinute = 60
 	// probeSubjectMax et probeMessageMax bornent les textes d'un événement de sonde, en caractères.
@@ -43,6 +46,7 @@ var probeNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 type EventsBus interface {
 	Publish(e events.Event) events.Event
 	Recent(limit int) []events.Event
+	Confirm(source string, kinds []events.Kind, open []events.Event, message string) (closed, opened int)
 	SubscribeFrom(lastID string) (replay []events.Event, ch <-chan events.Event, cancel func())
 }
 
@@ -50,6 +54,16 @@ type EventsBus interface {
 // la source est toujours fixée par le serveur à partir du nom de la sonde.
 type probeEventInput struct {
 	Probe    string          `json:"probe"`
+	Kind     events.Kind     `json:"kind"`
+	Severity events.Severity `json:"severity"`
+	Subject  string          `json:"subject"`
+	Message  string          `json:"message"`
+	// Open, s'il est présent, remplace l'événement : liste complète des alertes que la sonde voit encore.
+	Open *[]probeAlert `json:"open"`
+}
+
+// probeAlert est une alerte encore ouverte.
+type probeAlert struct {
 	Kind     events.Kind     `json:"kind"`
 	Severity events.Severity `json:"severity"`
 	Subject  string          `json:"subject"`
@@ -195,7 +209,7 @@ func (h *Handler) ingestEvent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, probeBodyLimit))
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, probeOpenLimit))
 	if err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
@@ -208,6 +222,14 @@ func (h *Handler) ingestEvent(w http.ResponseWriter, r *http.Request) {
 	var in probeEventInput
 	if err := json.Unmarshal(raw, &in); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request")
+		return
+	}
+	if in.Open != nil {
+		h.confirmAlerts(w, in.Probe, *in.Open)
+		return
+	}
+	if len(raw) > probeBodyLimit {
+		writeError(w, http.StatusRequestEntityTooLarge, "payload_too_large")
 		return
 	}
 	if err := validateProbeEvent(in); err != nil {
@@ -223,6 +245,26 @@ func (h *Handler) ingestEvent(w http.ResponseWriter, r *http.Request) {
 		Message:  in.Message,
 	})
 	writeJSON(w, http.StatusCreated, stored)
+}
+
+// confirmAlerts aligne les alertes d'une sonde sur celles qu'elle voit encore.
+func (h *Handler) confirmAlerts(w http.ResponseWriter, probe string, alerts []probeAlert) {
+	if len(alerts) > probeOpenMax || !probeNamePattern.MatchString(probe) {
+		writeError(w, http.StatusBadRequest, "bad_request")
+		return
+	}
+	open := make([]events.Event, 0, len(alerts))
+	for _, a := range alerts {
+		in := probeEventInput{Probe: probe, Kind: a.Kind, Severity: a.Severity, Subject: a.Subject, Message: a.Message}
+		if !events.OpenKind(a.Kind) || a.Subject == "" || validateProbeEvent(in) != nil {
+			writeError(w, http.StatusBadRequest, "bad_request")
+			return
+		}
+		open = append(open, events.Event{Kind: a.Kind, Severity: a.Severity, Subject: a.Subject, Message: a.Message})
+	}
+	closed, opened := h.bus.Confirm(events.ProbeSource(probe), []events.Kind{events.KindAppUnhealthy, events.KindSaturationStart},
+		open, "no longer seen by the probe")
+	writeJSON(w, http.StatusOK, map[string]int{"closed": closed, "opened": opened})
 }
 
 // probeAuthorized vérifie le jeton « Bearer » de la sonde, en temps constant.
