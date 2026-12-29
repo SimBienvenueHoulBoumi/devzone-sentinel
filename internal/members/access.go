@@ -21,6 +21,7 @@ var serviceAccess = map[string]struct {
 	"portal":        {"console", LevelUse},
 	SuperadminRole:  {"console", LevelAdminister},
 	"gitlab-user":   {"gitlab", LevelUse},
+	"grafana-user":  {"monitoring", LevelUse},
 	"nexus-read":    {"nexus", LevelRead},
 	"nexus":         {"nexus", LevelAdminister},
 	"traefik-admin": {"traefik", LevelAdminister},
