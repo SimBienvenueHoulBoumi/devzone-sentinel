@@ -105,7 +105,8 @@ func (s *Service) HandleStandby(clusterID, clusterName string, data []byte) erro
 	ev := events.Event{Source: events.SourceAgent, Kind: events.KindCluster, Subject: clusterName, Severity: events.SeverityInfo}
 	switch {
 	case !msg.Accepted:
-		ev.Severity = events.SeverityWarning
+		// Un refus n'a pas de fin : en « cluster », il resterait affiché comme un problème en cours.
+		ev.Kind, ev.Severity = events.KindInfo, events.SeverityWarning
 		ev.Message = fmt.Sprintf("standby of %q refused by cluster %q: %s", req.Module, clusterName, msg.Error)
 	case req.Asleep:
 		ev.Message = fmt.Sprintf("module %q put to sleep on cluster %q", req.Module, clusterName)

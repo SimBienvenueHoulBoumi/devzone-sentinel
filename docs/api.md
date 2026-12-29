@@ -274,6 +274,12 @@ Corps (JSON) :
 - `subject` (facultatif) : au plus 200 caractères ;
 - `message` (requis) : au plus 1 024 caractères.
 
+**Confirmer les alertes ouvertes.** Avec un champ `open`, la requête ne publie pas un événement : elle donne la liste
+complète des alertes que la sonde voit encore, `{"probe": "access", "open": [{"kind", "severity", "subject", "message"}]}`
+(`kind` : `app_unhealthy` ou `saturation_start` ; `subject` requis ; 100 alertes et 128 Kio au plus). La console clôt les
+autres alertes ouvertes par cette sonde et rouvre celles qui lui manquent. Une liste vide clôt toutes celles de la sonde ;
+les alertes des autres sources ne sont jamais touchées. Réponse **200** : `{"closed": 1, "opened": 0}`.
+
 La source ne se choisit pas : un champ `source` envoyé par la sonde est ignoré. Les champs inconnus sont ignorés.
 
 Requête :
