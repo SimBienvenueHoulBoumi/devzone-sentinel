@@ -345,7 +345,7 @@ Réponse :
     "base": {
       "allowed": true,
       "phase": "done",
-      "modules": [{"name": "gitlab", "sync": "Synced", "health": "Healthy", "url": "https://gitlab.example.org/"}]
+      "modules": [{"name": "gitlab", "sync": "Synced", "health": "Healthy", "url": "https://gitlab.example.org/", "canSleep": true}]
     }
   }
 ]
@@ -353,7 +353,7 @@ Réponse :
 
 - Entrée d'un cluster enregistré : `status` vaut `pending` (aucun message de vie reçu), `connected` (un message de vie a moins de 45 s) ou `unreachable` (sinon) ; `lastSeen` est `null` tant qu'aucun message de vie n'a été reçu.
 - `profile` : profil détecté par l'agent dès sa connexion (distribution, architectures, ressources allouables cumulées, classes de stockage et d'ingress, outils du socle déjà présents) ; `null` tant qu'il n'a pas été reçu. Un message de vie sans profil garde le dernier connu.
-- `base` : état du socle rapporté à chaque message de vie ; `null` pour un agent qui ne le rapporte pas. `allowed` dit si le propriétaire du cluster a autorisé le bootstrap (`devzonectl agent install --allow-bootstrap`) ; `phase` vaut `installing`, `applying`, `done` ou `failed` (avec `error`), absente avant toute installation ; `modules` donne la synchronisation et la santé de l'Application Argo CD de chaque module, et `url`, son adresse publique en https (tirée de son Ingress par Argo CD), absente pour un module sans Ingress ; une adresse qui n'est pas en https, contient des identifiants ou dépasse 2048 caractères fait refuser le message de vie.
+- `base` : état du socle rapporté à chaque message de vie ; `null` pour un agent qui ne le rapporte pas. `allowed` dit si le propriétaire du cluster a autorisé le bootstrap (`devzonectl agent install --allow-bootstrap`) ; `phase` vaut `installing`, `applying`, `done` ou `failed` (avec `error`), absente avant toute installation ; `modules` donne la synchronisation et la santé de l'Application Argo CD de chaque module, et `url`, son adresse publique en https (tirée de son Ingress par Argo CD), absente pour un module sans Ingress ; une adresse qui n'est pas en https, contient des identifiants ou dépasse 2048 caractères fait refuser le message de vie. `canSleep` dit que le module peut être mis en veille, `asleep` qu'il l'est ; absents sinon.
 - `cpu` et `memory` : capacité allouable du nœud, au format Kubernetes (cluster courant seulement).
 - Aucun jeton ni empreinte n'est jamais renvoyé.
 
@@ -866,10 +866,19 @@ Catalogue du socle et dernière demande. Ouvert au rôle `portal` ou `superadmin
     "answered": true,
     "accepted": false,
     "error": "busy"
+  },
+  "standby": {
+    "module": "gitlab",
+    "asleep": true,
+    "actor": "alice",
+    "requestedAt": "2026-12-20T12:20:00Z",
+    "answered": true,
+    "accepted": true
   }
 }
 ```
 
+- `standby` (dernière mise en veille ou dernier réveil) vaut `null` sans demande.
 - `request` vaut `null` sans demande ; `removal` (dernier retrait de module) vaut `null` sans retrait ; `answered` reste faux tant que l'agent n'a pas répondu, `error` porte son refus. En mémoire, comme les rapports d'audit.
 - Erreurs : 403 ; 404 si le cluster est inconnu ; 405 ; 503 sans clé ou registre indisponible.
 
@@ -881,6 +890,15 @@ Réponse **202** : `{"instructionId": "…", "expiresAt": "…"}`. La réponse d
 
 - Un événement `cluster` de source `agent` est publié à la réponse : retrait (`info`) ou refus (`warning`, `not_allowed`, `invalid_modules` ou `busy` pendant une installation).
 - Erreurs : 400 `{"error":"invalid_modules"}` (module hors catalogue) ; 403 ; 404 ; 405 ; 409 `{"error":"bootstrap_not_allowed"}`, `{"error":"module_not_installed"}` (absent de `base.modules`) ; 503 sans clé, sans agent connecté ou registre indisponible.
+
+### `PUT /api/clusters/{id}/bootstrap/modules/{name}/standby`
+
+Demande à l'agent connecté de mettre un module en veille (`{"asleep": true}`) ou de le réveiller (`{"asleep": false}`). En veille, le service est arrêté et sa mémoire libérée ; ses données restent. Réservé au **superadmin**. Mêmes prérequis que `POST`.
+
+Réponse **202** : `{"instructionId": "…", "expiresAt": "…"}`. La réponse de l'agent est lue dans `standby` (`GET`), l'état dans `base.modules[].asleep`.
+
+- Un événement `cluster` de source `agent` est publié à la réponse : veille ou réveil (`info`), ou refus (`warning`, `not_allowed`, `invalid_modules`, `not_installed`, `busy` ou `failed`).
+- Erreurs : 400 `{"error":"invalid_modules"}`, `{"error":"bad_request"}` ; 403 ; 404 ; 405 ; 409 `{"error":"bootstrap_not_allowed"}`, `{"error":"module_not_installed"}`, `{"error":"standby_unsupported"}` (module sans `canSleep`, ou agent trop ancien) ; 503 sans clé, sans agent connecté ou registre indisponible.
 
 ### `GET /api/members`
 

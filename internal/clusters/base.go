@@ -31,6 +31,9 @@ type ModuleStatus struct {
 	Message string `json:"message,omitempty"`
 	// URL : adresse publique du module (https, tirée de son Ingress par Argo CD) ; vide sans Ingress.
 	URL string `json:"url,omitempty"`
+	// Asleep : module en veille, arrêté à la demande d'un administrateur. CanSleep : il peut l'être.
+	Asleep   bool `json:"asleep,omitempty"`
+	CanSleep bool `json:"canSleep,omitempty"`
 }
 
 // maxModuleURL borne l'adresse d'un module, comme l'agent.
