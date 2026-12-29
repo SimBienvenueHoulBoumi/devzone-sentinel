@@ -55,7 +55,7 @@ type Agent interface {
 // agentKinds : nom de chaque action dans le contrat de l'agent.
 var agentKinds = map[Action]string{
 	ActionRestart: "restart", ActionResync: "resync", ActionRollback: "rollback",
-	ActionSetMemory: "set-memory", ActionCleanImages: "clean-images",
+	ActionSetMemory: "set-memory",
 }
 
 // Raisons d'une action indisponible, traduites par la console.
@@ -64,15 +64,15 @@ const (
 	UnavailableNotAllowed   = "agent_not_allowed"
 	UnavailableTooOld       = "agent_too_old"
 	UnavailableNotInstalled = "not_installed_by_devzone"
-	// UnavailableNotYet : action proposée, pas encore réalisable par cette version de devzone.
-	UnavailableNotYet = "not_supported_yet"
+	// Refus de l'agent, qui a cherché quoi faire sur le cluster.
+	UnavailableNoPreviousVersion = "no_previous_version"
+	UnavailableNoMemoryLimit     = "no_memory_limit"
+	UnavailableLimitReached      = "limit_reached"
 )
 
 // unavailable dit pourquoi l'agent ne peut pas exécuter l'action ; vide s'il le peut.
 func (s AgentState) unavailable(a Action) string {
 	switch {
-	case a != ActionRestart && a != ActionResync:
-		return UnavailableNotYet
 	case !s.Connected:
 		return UnavailableDisconnected
 	case !s.Allowed:
@@ -88,13 +88,13 @@ func params(a Action, key watch.AppKey) string {
 	if a == ActionResync {
 		return "kind=resync;module=" + key.Name
 	}
-	return "kind=restart;namespace=" + key.Namespace + ";workload=" + key.Kind + "/" + key.Name
+	return "kind=" + agentKinds[a] + ";namespace=" + key.Namespace + ";workload=" + key.Kind + "/" + key.Name
 }
 
 // describe nomme une action dans les événements.
 func describe(a Action) string {
 	return map[Action]string{
 		ActionRestart: "a restart", ActionResync: "a resync", ActionRollback: "a return to the previous version",
-		ActionSetMemory: "a new memory limit", ActionCleanImages: "a cleanup of unused images",
+		ActionSetMemory: "a higher memory limit",
 	}[a]
 }

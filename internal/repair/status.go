@@ -66,11 +66,11 @@ func (r *Repairer) Status(ctx context.Context) Status {
 	incidents := r.sorted()
 	keys := make([]*incident, 0, len(incidents))
 	for _, inc := range incidents {
-		key, p := inc.state.Key, plans[inc.cause]
+		key, p := inc.state.Key, r.planFor(inc.cause, inc.state.Key)
 		pb := Problem{ID: inc.id, Kind: key.Kind, Namespace: key.Namespace, Name: key.Name, Cause: inc.cause, Reason: inc.state.Reason,
 			StartedAt: inc.startedAt.UTC(), Recovering: !inc.healthySince.IsZero(), Action: p.action, Decision: DecisionApproval}
 		switch {
-		case alertOnly(inc.state):
+		case alertOnly(inc.state) || p.action == "":
 			pb.Action, pb.Decision = "", DecisionAlertOnly
 		case p.automatic && !isExcluded(inc.state, r.ownNamespace):
 			pb.Decision, pb.Held = DecisionAutomatic, r.held(inc)
@@ -111,11 +111,11 @@ func (r *Repairer) Apply(ctx context.Context, id, author string) error {
 	case inc == nil || !inc.healthySince.IsZero():
 		r.mu.Unlock()
 		return ErrExpired
-	case alertOnly(inc.state):
+	case alertOnly(inc.state) || r.planFor(inc.cause, inc.state.Key).action == "":
 		r.mu.Unlock()
 		return ErrAlertOnly
 	}
-	key, action := inc.state.Key, plans[inc.cause].action
+	key, action := inc.state.Key, r.planFor(inc.cause, inc.state.Key).action
 	r.mu.Unlock()
 	if reason := r.unavailable(ctx, st, action, key); reason != "" {
 		return &UnavailableError{Reason: reason}

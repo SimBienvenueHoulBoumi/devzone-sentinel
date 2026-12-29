@@ -346,8 +346,10 @@ func (r *Repairer) decide(ctx context.Context, key watch.AppKey, st AgentState) 
 	// Pourquoi startedAt : l'état change à chaque relance d'un pod qui plante, l'incident non.
 	s := inc.state
 	s.Since = inc.startedAt
-	d := Decide(s, r.history, now, r.cfg, r.ownNamespace)
-	p := plans[inc.cause]
+	// La console n'est jamais réparée sans accord, mais sa panne est proposée comme les autres (d'où le nom vide).
+	own := r.ownNamespace != "" && key.Namespace == r.ownNamespace
+	d := Decide(s, r.history, now, r.cfg, "")
+	p := r.planFor(inc.cause, key)
 	switch {
 	case d.Action == ActionNone:
 	case d.Action == ActionGiveUp:
@@ -355,7 +357,12 @@ func (r *Repairer) decide(ctx context.Context, key watch.AppKey, st AgentState) 
 		r.log.Warn("app abandoned (quota exceeded)", "target", subject(key), "reason", d.Reason)
 		r.record(key, "Warning", "SentinelGaveUp", "repair quota exceeded, app abandoned until healthy")
 		r.publish(key, events.SeverityWarning, "repair given up: quota reached ("+d.Reason+")")
-	case !p.automatic:
+	case p.action == "":
+		if !inc.proposed {
+			inc.proposed = true
+			r.publish(key, events.SeverityWarning, "no repair possible, manual work needed ("+string(inc.cause)+")")
+		}
+	case !p.automatic || own:
 		if !inc.proposed {
 			inc.proposed = true
 			r.publish(key, events.SeverityWarning, "repair proposed, waiting for an approval: "+describe(p.action)+" ("+string(inc.cause)+")")

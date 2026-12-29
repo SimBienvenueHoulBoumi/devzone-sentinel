@@ -35,7 +35,21 @@ var plans = map[Cause]plan{
 	CauseOutOfSync:    {ActionResync, true},
 	CauseImageMissing: {ActionRollback, false},
 	CauseOutOfMemory:  {ActionSetMemory, false},
-	CauseDiskFull:     {ActionCleanImages, false},
+	// Disque plein : le kubelet supprime déjà les images inutilisées ; au-delà, il faut une personne.
+	CauseDiskFull: {},
+}
+
+// planFor renvoie l'action qui répond à la cause sur cette cible ; sans action, seule l'alerte est possible.
+// Pourquoi une liste fermée (la même que dans l'agent) : un module qui garde des données (GitLab, Nexus) peut ne plus
+// les relire avec une version précédente, et seules ces charges ont une limite de mémoire connue de devzone.
+func (r *Repairer) planFor(cause Cause, key watch.AppKey) plan {
+	p := plans[cause]
+	console := key.Kind == watch.KindDeployment && key.Namespace == r.ownNamespace && (key.Name == "sentinel" || key.Name == "sentinel-web")
+	gitlab := key == watch.AppKey{Kind: watch.KindStatefulSet, Namespace: "gitlab", Name: "devzone-gitlab"}
+	if p.action == ActionRollback && !console || p.action == ActionSetMemory && !console && !gitlab {
+		return plan{}
+	}
+	return p
 }
 
 // causeOf déduit la cause d'une charge en erreur.

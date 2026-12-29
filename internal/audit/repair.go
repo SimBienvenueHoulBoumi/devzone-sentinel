@@ -102,6 +102,9 @@ func (s *Service) RequestRepair(ctx context.Context, view clusters.View, actor, 
 			return "", repair.ErrBusy
 		case msg.Error == "invalid_target":
 			return "", repair.ErrInvalidTarget
+		case msg.Error == repair.UnavailableNoPreviousVersion, msg.Error == repair.UnavailableNoMemoryLimit,
+			msg.Error == repair.UnavailableLimitReached:
+			return "", &repair.UnavailableError{Reason: msg.Error}
 		default:
 			return "", fmt.Errorf("refused by the agent: %s", msg.Error)
 		}
