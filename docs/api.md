@@ -188,7 +188,9 @@ Chaque événement a la forme suivante :
 `/api/settings`) ne sont plus servies : une alerte (`app_unhealthy`, `saturation_start`) part avec sa fin
 (`app_recovered`, `saturation_end`) quand la fin a passé le délai ; un événement isolé part quand il a passé le
 délai. Une alerte encore ouverte n'est jamais retirée. Une application supprimée pendant qu'elle est en erreur
-reçoit un `app_recovered` au message « <Kind> supprimé ».
+reçoit un `app_recovered` au message « <Kind> supprimé ». Au démarrage de la
+console, les alertes encore ouvertes sont closes par leur événement de fin ; un problème toujours présent est
+signalé de nouveau.
 
 Requête : `GET /api/events?limit=5`
 
