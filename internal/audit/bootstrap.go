@@ -311,9 +311,17 @@ func (s *Service) Bootstrap(clusterID string) (BootstrapRequest, bool) {
 // ErrModuleNotInstalled : le module à retirer n'est pas dans le socle du cluster.
 var ErrModuleNotInstalled = errors.New("module not installed on this cluster")
 
+// ErrNotErasable : les données de ce module ne peuvent pas être effacées, ou l'agent est trop ancien pour le faire.
+var ErrNotErasable = errors.New("module data cannot be erased on this cluster")
+
+// ErrModuleRemoving : le module est déjà en cours de retrait.
+var ErrModuleRemoving = errors.New("module already being removed")
+
 // RemovalRequest est le dernier retrait de module demandé pour un cluster et la réponse de son agent.
 type RemovalRequest struct {
-	Module      string    `json:"module"`
+	Module string `json:"module"`
+	// EraseData : les données du module sont effacées avec lui.
+	EraseData   bool      `json:"eraseData"`
 	Actor       string    `json:"actor"`
 	RequestedAt time.Time `json:"requestedAt"`
 	Answered    bool      `json:"answered"`
@@ -322,9 +330,10 @@ type RemovalRequest struct {
 	nonce       string
 }
 
-// RequestRemoval demande à l'agent connecté de retirer un module du socle (son Application Argo CD).
+// RequestRemoval demande à l'agent connecté de retirer un module du socle (son Application Argo CD), et ses données
+// si erase.
 // Refus avant envoi : module hors catalogue, opt-in absent, module absent du socle.
-func (s *Service) RequestRemoval(ctx context.Context, clusterID, actor, name string) (Instruction, error) {
+func (s *Service) RequestRemoval(ctx context.Context, clusterID, actor, name string, erase bool) (Instruction, error) {
 	if !s.Enabled() {
 		return Instruction{}, ErrUnavailable
 	}
@@ -338,20 +347,32 @@ func (s *Service) RequestRemoval(ctx context.Context, clusterID, actor, name str
 	if view.Base == nil || !view.Base.Allowed {
 		return Instruction{}, ErrBootstrapForbidden
 	}
-	installed := false
+	installed, erasable, removing := false, false, false
 	for _, m := range view.Base.Modules {
-		installed = installed || m.Name == name
+		if m.Name == name {
+			installed, erasable, removing = true, m.Erasable, m.Removing
+		}
 	}
-	if !installed {
+	params := "module=" + name
+	if erase {
+		params += ";data=erase"
+	}
+	switch {
+	case !installed:
 		return Instruction{}, ErrModuleNotInstalled
+	case removing:
+		return Instruction{}, ErrModuleRemoving
+	case erase && !erasable:
+		return Instruction{}, ErrNotErasable
 	}
-	ins, err := s.send(ctx, view, actor, ActionRemoveModule, "module="+name)
+	ins, err := s.send(ctx, view, actor, ActionRemoveModule, params)
 	if err != nil {
 		return Instruction{}, err
 	}
 	s.mu.Lock()
 	s.removals[clusterID] = RemovalRequest{
 		Module:      name,
+		EraseData:   erase,
 		Actor:       cleanActor(actor),
 		RequestedAt: s.now().UTC().Truncate(time.Second),
 		nonce:       ins.Nonce,
@@ -382,7 +403,11 @@ func (s *Service) HandleRemoval(clusterID, clusterName string, data []byte) erro
 		ev := events.Event{Source: events.SourceAgent, Kind: events.KindCluster, Subject: clusterName}
 		if msg.Accepted {
 			ev.Severity = events.SeverityInfo
-			ev.Message = fmt.Sprintf("base module %q removed from cluster %q", req.Module, clusterName)
+			kept := "data kept"
+			if req.EraseData {
+				kept = "data being erased"
+			}
+			ev.Message = fmt.Sprintf("base module %q removed from cluster %q by %s, %s", req.Module, clusterName, req.Actor, kept)
 		} else {
 			// Un refus n'a pas de fin : en « cluster », il resterait affiché comme un problème en cours.
 			ev.Kind, ev.Severity = events.KindInfo, events.SeverityWarning
