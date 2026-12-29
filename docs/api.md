@@ -120,7 +120,8 @@ Réponse :
     "action": "Restart",
     "reason": "NotReady",
     "result": "ok",
-    "dryRun": false
+    "dryRun": false,
+    "author": "automatic"
   }
 ]
 ```
@@ -648,6 +649,43 @@ connecté) :
 qui redémarre en dernier. Rien de plus récent : 409 `no_update`. Échec d'une mise à jour d'image : 502
 `update_failed`. Le lancement et chaque réponse d'agent sont publiés dans l'activité.
 
+### Réparations : `/api/repairs`
+
+Réservé à `superadmin` (sinon 403).
+
+`GET` renvoie le mode, la panne générale éventuelle et les incidents en cours, le plus ancien d'abord :
+
+```json
+{
+  "mode": "active",
+  "agentConnected": true,
+  "generalFailure": null,
+  "problems": [
+    {
+      "id": "3f0c…", "kind": "StatefulSet", "namespace": "gitlab", "name": "devzone-gitlab",
+      "cause": "crash", "reason": "CrashLoopBackOff", "startedAt": "2026-12-28T20:00:00Z", "recovering": false,
+      "action": "Restart", "decision": "automatic",
+      "attempt": { "action": "Restart", "author": "automatic", "at": "2026-12-28T20:10:00Z", "state": "running" }
+    }
+  ]
+}
+```
+
+- `cause` : `crash`, `not_ready`, `image_missing`, `out_of_memory`, `out_of_sync` (module), `disk_full` (nœud) ;
+- `action` : `Restart`, `Resync`, `Rollback` (console seulement), `SetMemory` (GitLab et console) ; absente quand seule
+  l'alerte est possible ;
+- `decision` : `automatic`, `approval` (accord d'un superadmin) ou `alert_only` ;
+- `held` : l'action automatique attend (`general_failure`, `identity_down`) ;
+- `unavailable` : l'action ne peut pas partir (`agent_disconnected`, `agent_not_allowed`, `agent_too_old`) ;
+- `attempt.state` : `running`, `repaired`, `not_repaired`, `refused`, avec `reason` ;
+- `generalFailure` : `{ "reason": "node_not_ready" | "many_failures", "detail", "since" }`.
+
+`POST /api/repairs/{id}/apply` lance l'action de l'incident, une seule fois, et répond 202. Refus en 409 : `expired`
+(incident terminé), `already_applied`, `repairs_off`, `alert_only`, `busy`, ou une valeur de `unavailable`
+(`not_installed_by_devzone` compris), ou un refus de l'agent : `no_previous_version`, `no_memory_limit`,
+`limit_reached` (limite de mémoire déjà au plafond). Échec de l'action : 502 `repair_failed`. Chaque étape est publiée dans le flux
+des événements (`repair`).
+
 ### Réglages : `/api/settings`
 
 Réglages modifiables depuis la console : dépôt GitOps, registre, mode de réparation et jeton GitLab.
@@ -676,7 +714,7 @@ Clés de la ConfigMap (contrat avec l'infrastructure) :
 | `gitops.branch` | branche Git (`main`) |
 | `registry.url` | URL `https://` de Harbor, sans chemin |
 | `registry.project` | projet Harbor des applications |
-| `repair.mode` | `dry-run` (aucune mutation) ou `active` |
+| `repair.mode` | `off` (aucune action, même demandée à la main), `dry-run` (rien d'automatique) ou `active` |
 | `activity.retentionDays` | délai de conservation des activités résolues, en jours : `0` (ne jamais supprimer) à `3650` |
 
 Le préfixe d'image accepté par `POST /api/deployments` devient `<hôte de registry.url>/<registry.project>/`.
@@ -712,7 +750,7 @@ Mise à jour partielle : seuls les champs fournis sont modifiés. Corps :
 {
   "error": "validation",
   "fields": [
-    {"field": "repair.mode", "message": "mode attendu : dry-run ou active"}
+    {"field": "repair.mode", "message": "mode expected: off, dry-run or active"}
   ]
 }
 ```

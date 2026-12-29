@@ -66,3 +66,26 @@ func TestWatcherIngressLister(t *testing.T) {
 	}
 	t.Fatalf("ingress not observed")
 }
+
+// Un service cesse de répondre, puis plus rien ne bouge dans le cluster : il doit quand même être signalé.
+func TestWatcherReportsABlockedServiceWithoutAnyEvent(t *testing.T) {
+	replicas := int32(1)
+	client := fake.NewSimpleClientset(&appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "app"},
+		Spec:       appsv1.DeploymentSpec{Replicas: &replicas},
+	})
+	store := NewStore()
+	w := NewWatcher(client, store, 50*time.Millisecond)
+	w.recheckEvery = 10 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go w.Run(ctx)
+
+	key := AppKey{Kind: KindDeployment, Namespace: "ns", Name: "app"}
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		if s, ok := store.Get(key); ok && !s.Healthy && s.Reason == ReasonNotReady {
+			return
+		}
+	}
+	t.Fatal("blocked service never reported")
+}

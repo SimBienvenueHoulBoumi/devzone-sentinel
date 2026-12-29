@@ -37,4 +37,6 @@ type AppState struct {
 	Annotations map[string]string
 	// PodLabels are labels from a representative pod, used for exclusions (e.g. CNPG).
 	PodLabels map[string]string
+	// OutOfMemory : le dernier arrêt d'un conteneur en erreur vient d'un manque de mémoire.
+	OutOfMemory bool
 }

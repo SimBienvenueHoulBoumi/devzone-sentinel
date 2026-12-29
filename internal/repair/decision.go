@@ -7,6 +7,11 @@ const (
 	ActionNone    Action = "None"
 	ActionRestart Action = "Restart"
 	ActionGiveUp  Action = "GiveUp"
+	// ActionResync ramène un module à sa configuration par Argo CD.
+	ActionResync Action = "Resync"
+	// Actions soumises à l'accord d'un superadmin.
+	ActionRollback  Action = "Rollback"
+	ActionSetMemory Action = "SetMemory"
 )
 
 // Decision is the result of evaluating one application state.

@@ -43,6 +43,9 @@ type heartbeatBody struct {
 	Base *clusters.Base `json:"base"`
 	// Health is the node pressure, OOM kills and evictions of the cluster (devzone-agent #217).
 	Health *clusters.Health `json:"health"`
+	// RepairKinds are the repairs the agent can run, Repairs their checked results (devzone-agent #233).
+	RepairKinds []string                `json:"repairKinds"`
+	Repairs     []clusters.RepairResult `json:"repairs"`
 }
 
 // handleAgentRegister exchanges a registration token for the cluster identity. Without SSO, the token is authoritative.
@@ -142,13 +145,19 @@ func (h *Handler) serveAgent(ctx context.Context, conn *websocket.Conn, cluster 
 				_ = conn.Close(websocket.StatusPolicyViolation, "invalid message")
 				return
 			}
-			info := clusters.AgentInfo{KubeVersion: hb.KubeVersion, AgentVersion: hb.AgentVersion, Nodes: hb.Nodes, Profile: hb.Profile, Base: hb.Base, Health: hb.Health}
+			info := clusters.AgentInfo{KubeVersion: hb.KubeVersion, AgentVersion: hb.AgentVersion, Nodes: hb.Nodes, Profile: hb.Profile, Base: hb.Base, Health: hb.Health,
+				RepairKinds: hb.RepairKinds, Repairs: hb.Repairs}
 			if err := h.registry.Heartbeat(cluster, info); err != nil {
 				_ = conn.Close(websocket.StatusPolicyViolation, "invalid message")
 				return
 			}
 		case "inventory":
 			if h.auditSvc == nil || !h.auditSvc.Enabled() || h.auditSvc.HandleInventory(cluster.ID, data) != nil {
+				_ = conn.Close(websocket.StatusPolicyViolation, "invalid message")
+				return
+			}
+		case "repair":
+			if h.auditSvc == nil || !h.auditSvc.Enabled() || h.auditSvc.HandleRepair(cluster.ID, data) != nil {
 				_ = conn.Close(websocket.StatusPolicyViolation, "invalid message")
 				return
 			}

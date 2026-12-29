@@ -73,8 +73,8 @@ func validateField(key, value string) string {
 			return "Harbor project expected (lowercase letters, digits and separators)"
 		}
 	case KeyRepairMode:
-		if value != ModeDryRun && value != ModeActive {
-			return "mode expected: dry-run or active"
+		if value != ModeOff && value != ModeDryRun && value != ModeActive {
+			return "mode expected: off, dry-run or active"
 		}
 	case KeyActivityRetention:
 		if n, err := strconv.Atoi(value); err != nil || n < 0 || n > maxActivityRetentionDays {

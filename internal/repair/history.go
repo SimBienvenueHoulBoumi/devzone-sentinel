@@ -15,7 +15,14 @@ type Entry struct {
 	Reason string
 	Result string
 	DryRun bool
+	// Author : AuthorAutomatic, ou le membre qui a accepté l'action.
+	Author string
+	// id relie l'entrée à une tentative, pour y écrire son résultat vérifié.
+	id string
 }
+
+// AuthorAutomatic est l'auteur d'une action décidée par la sentinelle.
+const AuthorAutomatic = "automatic"
 
 // History is a fixed-size in-memory ring buffer of entries.
 type History struct {
@@ -42,13 +49,13 @@ func (h *History) Add(e Entry) {
 	}
 }
 
-// CountSince returns the number of effective (non-dry-run) Restart actions for key since t.
+// CountSince returns the number of effective (non-dry-run) repairs for key since t.
 func (h *History) CountSince(key watch.AppKey, since time.Time) int {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	n := 0
 	for _, e := range h.entries {
-		if e.Key == key && e.Action == ActionRestart && !e.DryRun && !e.Time.Before(since) {
+		if e.Key == key && e.Action != ActionGiveUp && !e.DryRun && !e.Time.Before(since) {
 			n++
 		}
 	}
@@ -65,6 +72,17 @@ func (h *History) HasGiveUpSince(key watch.AppKey, since time.Time) bool {
 		}
 	}
 	return false
+}
+
+// setResult écrit le résultat vérifié d'une tentative.
+func (h *History) setResult(id, result string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for i := range h.entries {
+		if id != "" && h.entries[i].id == id {
+			h.entries[i].Result = result
+		}
+	}
 }
 
 // Entries returns a copy of entries, most recent first.

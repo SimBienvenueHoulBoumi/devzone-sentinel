@@ -29,6 +29,7 @@ func Evaluate(obj any, pods []corev1.Pod, previous *AppState, now time.Time, not
 		state.Healthy = false
 		state.Reason = reason
 		state.Since = now
+		state.OutOfMemory = reason == ReasonCrashLoopBackOff && outOfMemory(owned)
 		// Preserve Since if already in same error state.
 		if previous != nil && !previous.Healthy && previous.Reason == reason {
 			state.Since = previous.Since
@@ -140,6 +141,18 @@ func waitingReason(pods []corev1.Pod) string {
 		}
 	}
 	return ""
+}
+
+// outOfMemory : un conteneur qui attend de repartir a été arrêté par manque de mémoire.
+func outOfMemory(pods []corev1.Pod) bool {
+	for i := range pods {
+		for _, cs := range pods[i].Status.ContainerStatuses {
+			if t := cs.LastTerminationState.Terminated; cs.State.Waiting != nil && t != nil && t.Reason == "OOMKilled" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func badWaitingReason(cs corev1.ContainerStatus) string {
