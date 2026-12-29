@@ -37,7 +37,8 @@ func (s *Service) HandleUpgrade(clusterID, clusterName string, data []byte) erro
 			ev.Severity = events.SeverityInfo
 			ev.Message = fmt.Sprintf("agent of cluster %q is restarting on its new version", clusterName)
 		} else {
-			ev.Severity = events.SeverityWarning
+			// Un refus n'a pas de fin : en « cluster », il resterait affiché comme un problème en cours.
+			ev.Kind, ev.Severity = events.KindInfo, events.SeverityWarning
 			ev.Message = fmt.Sprintf("agent upgrade refused by cluster %q: %s", clusterName, msg.Error)
 		}
 		s.bus.Publish(ev)

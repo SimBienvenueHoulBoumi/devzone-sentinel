@@ -132,7 +132,39 @@ func (w *Watcher) Run(ctx context.Context) error {
 			return nil
 		case <-ticker.C:
 			w.syncAll()
+			w.confirmAlerts()
 		}
+	}
+}
+
+// confirmAlerts clôt les alertes de charges qui ne sont plus en erreur, et rouvre celles qui manquent.
+// Pourquoi sous applyMu : aucune transition ne doit passer entre la lecture des états et la comparaison.
+func (w *Watcher) confirmAlerts() {
+	bus, ok := w.events.(interface {
+		Confirm(source string, kinds []events.Kind, open []events.Event, message string) (closed, opened int)
+	})
+	if !ok {
+		return
+	}
+	w.applyMu.Lock()
+	defer w.applyMu.Unlock()
+	var open []events.Event
+	for _, s := range w.store.Snapshot() {
+		if !s.Healthy {
+			open = append(open, unhealthyEvent(s))
+		}
+	}
+	bus.Confirm(events.SourceSentinel, []events.Kind{events.KindAppUnhealthy}, open, "no longer failing")
+}
+
+// unhealthyEvent ouvre l'alerte d'une charge en erreur.
+func unhealthyEvent(state AppState) events.Event {
+	return events.Event{
+		Source:   events.SourceSentinel,
+		Kind:     events.KindAppUnhealthy,
+		Severity: unhealthySeverity(state.Reason),
+		Subject:  state.Key.Namespace + "/" + state.Key.Name,
+		Message:  state.Key.Kind + " failing: " + state.Reason,
 	}
 }
 
@@ -287,13 +319,7 @@ func (w *Watcher) publishTransition(prev AppState, had bool, state AppState) {
 			Message:  state.Key.Kind + " restored",
 		})
 	case !state.Healthy && (!had || prev.Healthy):
-		w.events.Publish(events.Event{
-			Source:   events.SourceSentinel,
-			Kind:     events.KindAppUnhealthy,
-			Severity: unhealthySeverity(state.Reason),
-			Subject:  name,
-			Message:  state.Key.Kind + " failing: " + state.Reason,
-		})
+		w.events.Publish(unhealthyEvent(state))
 	}
 }
 

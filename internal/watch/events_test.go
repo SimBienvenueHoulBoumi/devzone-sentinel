@@ -155,3 +155,22 @@ func TestWatchDeletedTombstone(t *testing.T) {
 		t.Fatalf("events=%+v, want app_recovered after a deletion seen late", got)
 	}
 }
+
+// Pourquoi : la fermeture au démarrage de la console, ou une fin perdue, ne doit pas fausser l'accueil au-delà d'un passage.
+func TestConfirmAlertsAlignsTheBusWithTheStates(t *testing.T) {
+	bus := events.NewBus(50, time.Now)
+	w := &Watcher{store: NewStore(), events: bus}
+	stale := AppState{Key: AppKey{Namespace: "shop", Name: "gone", Kind: "Deployment"}, Reason: "CrashLoopBackOff"}
+	bus.Publish(unhealthyEvent(stale))
+	failing := AppState{Key: AppKey{Namespace: "shop", Name: "api", Kind: "Deployment"}, Reason: "CrashLoopBackOff"}
+	w.store.Update(failing)
+	w.confirmAlerts()
+	got := bus.Recent(2)
+	if got[0].Kind != events.KindAppRecovered || got[0].Subject != "shop/gone" || got[1].Kind != events.KindAppUnhealthy || got[1].Subject != "shop/api" {
+		t.Fatalf("events = %+v", got)
+	}
+	w.confirmAlerts()
+	if n := len(bus.Snapshot()); n != 3 {
+		t.Errorf("%d events after a second pass, want 3", n)
+	}
+}
