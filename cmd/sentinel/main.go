@@ -15,6 +15,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/activity"
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/alertmanager"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/api"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/audit"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/clusters"
@@ -213,6 +214,10 @@ func main() {
 	go detector.Run(ctx)
 	go persister.Run(ctx)
 	go eventsPersister.Run(ctx)
+	// Alertes du module facultatif « monitoring » ; hors du cluster, son service n'est pas joignable.
+	if !outOfCluster {
+		go alertmanager.New(alertmanager.DefaultURL, bus, logger).Run(ctx)
+	}
 	go func() {
 		logger.Info("starting watcher")
 		if err := watcher.Run(ctx); err != nil {
