@@ -359,7 +359,7 @@ Réponse :
 
 - Entrée d'un cluster enregistré : `status` vaut `pending` (aucun message de vie reçu), `connected` (un message de vie a moins de 45 s) ou `unreachable` (sinon) ; `lastSeen` est `null` tant qu'aucun message de vie n'a été reçu.
 - `profile` : profil détecté par l'agent dès sa connexion (distribution, architectures, ressources allouables cumulées, classes de stockage et d'ingress, outils du socle déjà présents) ; `null` tant qu'il n'a pas été reçu. Un message de vie sans profil garde le dernier connu.
-- `base` : état du socle rapporté à chaque message de vie ; `null` pour un agent qui ne le rapporte pas. `allowed` dit si le propriétaire du cluster a autorisé le bootstrap (`devzonectl agent install --allow-bootstrap`) ; `phase` vaut `installing`, `applying`, `done` ou `failed` (avec `error`), absente avant toute installation ; `modules` donne la synchronisation et la santé de l'Application Argo CD de chaque module, et `url`, son adresse publique en https (tirée de son Ingress par Argo CD), absente pour un module sans Ingress ; une adresse qui n'est pas en https, contient des identifiants ou dépasse 2048 caractères fait refuser le message de vie. `canSleep` dit que le module peut être mis en veille, `asleep` qu'il l'est ; absents sinon.
+- `base` : état du socle rapporté à chaque message de vie ; `null` pour un agent qui ne le rapporte pas. `allowed` dit si le propriétaire du cluster a autorisé le bootstrap (`devzonectl agent install --allow-bootstrap`) ; `phase` vaut `installing`, `applying`, `done` ou `failed` (avec `error`), absente avant toute installation ; `modules` donne la synchronisation et la santé de l'Application Argo CD de chaque module, et `url`, son adresse publique en https (tirée de son Ingress par Argo CD), absente pour un module sans Ingress ; une adresse qui n'est pas en https, contient des identifiants ou dépasse 2048 caractères fait refuser le message de vie. `canSleep` dit que le module peut être mis en veille, `asleep` qu'il l'est, `removing` qu'il est en cours de retrait, `erasable` que ses données peuvent être effacées, `attention` que l'agent ne peut pas le remettre en état seul (une alerte est ouverte, `message` dit pourquoi) ; absents sinon.
 - `cpu` et `memory` : capacité allouable du nœud, au format Kubernetes (cluster courant seulement).
 - Aucun jeton ni empreinte n'est jamais renvoyé.
 
@@ -890,12 +890,12 @@ Catalogue du socle et dernière demande. Ouvert au rôle `portal` ou `superadmin
 
 ### `DELETE /api/clusters/{id}/bootstrap/modules/{name}`
 
-Demande à l'agent connecté de retirer un module du socle : il supprime l'Application Argo CD `devzone-{name}`, dont le finalizer retire ensuite les ressources. Réservé au **superadmin**. Mêmes prérequis que `POST`.
+Demande à l'agent connecté de retirer un module du socle : il supprime l'Application Argo CD `devzone-{name}`, dont le finalizer retire ensuite les ressources. Les données (volumes, base, secrets) restent et une nouvelle installation les reprend. `?data=erase` les efface définitivement avec le namespace du service, si `base.modules[].erasable` ; `?data=keep` équivaut à l'absence de choix. Réservé au **superadmin**. Mêmes prérequis que `POST`.
 
-Réponse **202** : `{"instructionId": "…", "expiresAt": "…"}`. La réponse de l'agent est lue dans `removal` (`GET`) ; le module disparaît de `base.modules` une fois l'Application supprimée.
+Réponse **202** : `{"instructionId": "…", "expiresAt": "…"}`. La réponse de l'agent est lue dans `removal` (`GET`) ; `base.modules[].removing` est vrai pendant le retrait, puis le module disparaît de `base.modules`, une fois ses données effacées si c'était demandé.
 
-- Un événement `cluster` de source `agent` est publié à la réponse : retrait (`info`) ou refus (`warning`, `not_allowed`, `invalid_modules` ou `busy` pendant une installation).
-- Erreurs : 400 `{"error":"invalid_modules"}` (module hors catalogue) ; 403 ; 404 ; 405 ; 409 `{"error":"bootstrap_not_allowed"}`, `{"error":"module_not_installed"}` (absent de `base.modules`) ; 503 sans clé, sans agent connecté ou registre indisponible.
+- Un événement `cluster` de source `agent` est publié à la réponse : retrait (`info`) ou refus (`warning`, `not_allowed`, `invalid_modules`, `not_erasable` ou `busy` pendant une installation).
+- Erreurs : 400 `{"error":"invalid_modules"}` (module hors catalogue), `{"error":"bad_request"}` (`data` inconnu) ; 403 ; 404 ; 405 ; 409 `{"error":"bootstrap_not_allowed"}`, `{"error":"module_not_installed"}` (absent de `base.modules`), `{"error":"module_removing"}`, `{"error":"not_erasable"}` (module sans `erasable`, ou agent trop ancien) ; 503 sans clé, sans agent connecté ou registre indisponible.
 
 ### `PUT /api/clusters/{id}/bootstrap/modules/{name}/standby`
 

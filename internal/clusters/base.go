@@ -1,6 +1,10 @@
 package clusters
 
-import "net/url"
+import (
+	"net/url"
+
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/events"
+)
 
 // Bornes de l'état du socle, alignées sur le catalogue de l'agent (devzone-agent #29).
 const (
@@ -34,6 +38,11 @@ type ModuleStatus struct {
 	// Asleep : module en veille, arrêté à la demande d'un administrateur. CanSleep : il peut l'être.
 	Asleep   bool `json:"asleep,omitempty"`
 	CanSleep bool `json:"canSleep,omitempty"`
+	// Removing : module en cours de retrait, ou dont les données s'effacent. Erasable : ses données peuvent être effacées.
+	Removing bool `json:"removing,omitempty"`
+	Erasable bool `json:"erasable,omitempty"`
+	// Attention : l'agent ne peut pas remettre seul ce module en état ; Message dit pourquoi.
+	Attention bool `json:"attention,omitempty"`
 }
 
 // maxModuleURL borne l'adresse d'un module, comme l'agent.
@@ -66,4 +75,33 @@ func validBase(b *Base) bool {
 		}
 	}
 	return true
+}
+
+// serviceEvents ouvre une alerte pour chaque service que l'agent ne peut pas remettre en état seul, et la ferme quand
+// il y parvient ou que le service est retiré. st retient les alertes déjà publiées pour ce cluster.
+func serviceEvents(cluster string, st map[string]bool, b *Base) []events.Event {
+	if b == nil {
+		return nil
+	}
+	var out []events.Event
+	now := map[string]bool{}
+	for _, m := range b.Modules {
+		if !m.Attention {
+			continue
+		}
+		now[m.Name] = true
+		if !st[m.Name] {
+			st[m.Name] = true
+			out = append(out, events.Event{Source: events.SourceAgent, Kind: events.KindAppUnhealthy,
+				Severity: events.SeverityWarning, Subject: cluster + "/" + m.Name, Message: "service settings: " + m.Message})
+		}
+	}
+	for name := range st {
+		if !now[name] {
+			delete(st, name)
+			out = append(out, events.Event{Source: events.SourceAgent, Kind: events.KindAppRecovered,
+				Severity: events.SeverityInfo, Subject: cluster + "/" + name, Message: "service settings back to normal"})
+		}
+	}
+	return out
 }

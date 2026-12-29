@@ -100,7 +100,7 @@ func (h *Handler) handleClusterBootstrap(w http.ResponseWriter, r *http.Request,
 }
 
 // handleBootstrapModule routes DELETE /api/clusters/{id}/bootstrap/modules/{name} (superadmin): asks the
-// connected agent to remove the module's Argo CD Application.
+// connected agent to remove the module; its data stays unless ?data=erase.
 func (h *Handler) handleBootstrapModule(w http.ResponseWriter, r *http.Request, clusterID, module string) {
 	if r.Method != http.MethodDelete {
 		w.Header().Set("Allow", "DELETE")
@@ -115,7 +115,14 @@ func (h *Handler) handleBootstrapModule(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
-	ins, err := h.auditSvc.RequestRemoval(r.Context(), clusterID, deployAuthor(r), module)
+	// Sans choix, les données restent. Une valeur inconnue est refusée : elle ne doit pas passer pour l'un des deux.
+	choice := r.URL.Query()["data"]
+	if len(choice) > 1 || (len(choice) == 1 && choice[0] != "keep" && choice[0] != "erase") {
+		writeError(w, http.StatusBadRequest, "bad_request")
+		return
+	}
+	erase := len(choice) == 1 && choice[0] == "erase"
+	ins, err := h.auditSvc.RequestRemoval(r.Context(), clusterID, deployAuthor(r), module, erase)
 	if err != nil {
 		h.writeBootstrapError(w, err)
 		return
@@ -181,6 +188,10 @@ func (h *Handler) writeBootstrapError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "module_not_installed")
 	case errors.Is(err, audit.ErrStandbyUnsupported):
 		writeError(w, http.StatusConflict, "standby_unsupported")
+	case errors.Is(err, audit.ErrNotErasable):
+		writeError(w, http.StatusConflict, "not_erasable")
+	case errors.Is(err, audit.ErrModuleRemoving):
+		writeError(w, http.StatusConflict, "module_removing")
 	case errors.Is(err, audit.ErrInsufficientMemory):
 		writeError(w, http.StatusConflict, "insufficient_memory")
 	default:
