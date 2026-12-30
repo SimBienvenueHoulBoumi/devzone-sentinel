@@ -1,5 +1,6 @@
 // Package updates compare les versions en service aux versions disponibles et applique une mise à jour à la demande.
-// Jamais d'office : l'installeur dépose les versions disponibles (ConfigMap), l'administrateur lance la mise à jour.
+// Jamais d'office : les versions disponibles viennent de l'installeur (ConfigMap) ou de la dernière publication
+// (Online), et l'administrateur lance la mise à jour.
 package updates
 
 import (
@@ -26,6 +27,8 @@ const (
 	KeySentinel = "sentinel"
 	KeyWeb      = "web"
 )
+
+var keys = []string{KeyAgent, KeySentinel, KeyWeb}
 
 // ErrNothingToApply : aucune version plus récente n'est disponible.
 var ErrNothingToApply = errors.New("no update available")
@@ -82,11 +85,18 @@ type Service struct {
 	clusters Clusters
 	upgrader Upgrader
 	bus      events.Publisher
+	online   *Online
 }
 
 // NewService renvoie le service ; clusters, upgrader et bus peuvent être nil (pas d'agent ni d'activité).
 func NewService(client kubernetes.Interface, opts Options, cl Clusters, up Upgrader, bus events.Publisher) *Service {
 	return &Service{client: client, opts: opts, clusters: cl, upgrader: up, bus: bus}
+}
+
+// WithOnline ajoute les versions publiées à celles de l'installeur.
+func (s *Service) WithOnline(o *Online) *Service {
+	s.online = o
+	return s
 }
 
 // Status lit les versions en service et disponibles.
@@ -177,8 +187,17 @@ func (s *Service) Apply(ctx context.Context, actor string) (Result, error) {
 	return res, nil
 }
 
-// release lit les versions disponibles ; absente, la ConfigMap ne propose rien.
+// release renvoie les versions disponibles, de l'installeur ou publiées.
 func (s *Service) release(ctx context.Context) (map[string]string, error) {
+	installer, err := s.installerRelease(ctx)
+	if err != nil || s.online == nil {
+		return installer, err
+	}
+	return newest(installer, s.online.Latest()), nil
+}
+
+// installerRelease lit les versions déposées par l'installeur ; absente, la ConfigMap ne propose rien.
+func (s *Service) installerRelease(ctx context.Context) (map[string]string, error) {
 	cm, err := s.client.CoreV1().ConfigMaps(s.opts.Namespace).Get(ctx, s.opts.ReleaseConfigMap, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return map[string]string{}, nil

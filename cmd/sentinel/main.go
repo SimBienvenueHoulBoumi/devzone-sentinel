@@ -174,6 +174,7 @@ func main() {
 		WithPlatformCA(os.Getenv("PLATFORM_CA_FILE")).
 		WithAudit(auditSvc)
 	// Mises à jour à la demande (#220) : seulement dans le cluster, où vivent les déploiements de la console.
+	var online *updates.Online
 	if ownNamespace != "" {
 		var upgrader updates.Upgrader
 		if auditSvc != nil {
@@ -182,6 +183,9 @@ func main() {
 				return err
 			}
 		}
+		if cfg.UpdateCheckURL != "" {
+			online = updates.NewOnline(cfg.UpdateCheckURL, logger)
+		}
 		handler = handler.WithUpdates(updates.NewService(client, updates.Options{
 			Namespace:         ownNamespace,
 			ReleaseConfigMap:  cfg.ReleaseConfigMap,
@@ -189,7 +193,7 @@ func main() {
 			ConsoleContainer:  cfg.ConsoleDeployment,
 			WebDeployment:     cfg.WebDeployment,
 			WebContainer:      cfg.WebDeployment,
-		}, clusterRegistry, upgrader, bus))
+		}, clusterRegistry, upgrader, bus).WithOnline(online))
 	}
 	// En local sans registre, le cluster du kubeconfig compte comme connecté : la console s'ouvre (#99).
 	if outOfCluster && os.Getenv("CLUSTERS_CONFIGMAP") == "" {
@@ -211,6 +215,9 @@ func main() {
 
 	transitions := watcher.Subscribe()
 	go collector.Run(ctx)
+	if online != nil {
+		go online.Run(ctx)
+	}
 	go detector.Run(ctx)
 	go persister.Run(ctx)
 	go eventsPersister.Run(ctx)
