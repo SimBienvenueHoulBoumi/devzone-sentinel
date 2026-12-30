@@ -96,7 +96,7 @@ func TestStatusUsesOneWholeSet(t *testing.T) {
 		"installer partly ahead":    {set("v0.37.0", "v0.34.0", "v0.45.0"), set("v0.38.0", "v0.33.0", "v0.46.0"), "v0.34.0", "v0.45.0"},
 		"neither, nothing proposed": {nil, nil, "", ""},
 	} {
-		objs := []runtime.Object{deployment("sentinel", "ghcr.io/org/devzone-sentinel:v0.31.0"), deployment("sentinel-web", "ghcr.io/org/devzone-sentinel-web:v0.44.0")}
+		objs := []runtime.Object{deployment("sentinel", publicImages+"devzone-sentinel:v0.31.0"), deployment("sentinel-web", "ghcr.io/org/devzone-sentinel-web:v0.44.0")}
 		if c.installer != nil {
 			objs = append(objs, release(c.installer))
 		}
@@ -107,5 +107,15 @@ func TestStatusUsesOneWholeSet(t *testing.T) {
 		if err != nil || st.Console.Available != c.console || st.Web.Available != c.web || st.Available != (c.console != "") {
 			t.Errorf("%s: %+v, %v", name, st, err)
 		}
+	}
+}
+
+// Why: the registry of an organization holds only what its bundle brought; a published version would not start.
+func TestAPrivateRegistryFollowsItsInstallerOnly(t *testing.T) {
+	s, _, _ := newService(t, []runtime.Object{deployment("sentinel", "registry.corp:5000/devzone/simbienvenuehoulboumi/devzone-sentinel:v0.31.0")}, nil, nil)
+	o := NewOnline("", nil)
+	o.latest = map[string]string{KeyAgent: "v0.38.0", KeySentinel: "v0.33.0", KeyWeb: "v0.46.0"}
+	if st, err := s.WithOnline(o).Status(context.Background()); err != nil || st.Available {
+		t.Errorf("%+v, %v", st, err)
 	}
 }

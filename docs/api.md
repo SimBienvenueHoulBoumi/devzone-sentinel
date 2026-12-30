@@ -643,7 +643,8 @@ viennent de deux endroits :
 - **l'installeur** : la ConfigMap `devzone-release`, écrite par infra-ansible ou `devzonectl up`.
 
 Un seul jeu sert, entier : celui de la publication, sauf si l'une de ses versions est plus ancienne que celle de
-l'installeur.
+l'installeur. Une console installée depuis le registre d'une organisation (paquet hors ligne) ne suit que son
+installeur : les images publiées n'y sont pas forcément.
 
 `GET` renvoie les versions en service (images des déploiements `sentinel` et `sentinel-web`, version rapportée par
 chaque agent) et disponibles ; `update` n'est vrai que vers une version **plus récente** (un agent doit en plus être

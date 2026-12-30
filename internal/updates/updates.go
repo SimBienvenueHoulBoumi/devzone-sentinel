@@ -101,11 +101,11 @@ func (s *Service) WithOnline(o *Online) *Service {
 
 // Status lit les versions en service et disponibles.
 func (s *Service) Status(ctx context.Context) (Status, error) {
-	release, err := s.release(ctx)
+	consoleImage, err := s.image(ctx, s.opts.ConsoleDeployment, s.opts.ConsoleContainer)
 	if err != nil {
 		return Status{}, err
 	}
-	consoleImage, err := s.image(ctx, s.opts.ConsoleDeployment, s.opts.ConsoleContainer)
+	release, err := s.release(ctx, consoleImage)
 	if err != nil {
 		return Status{}, err
 	}
@@ -187,10 +187,14 @@ func (s *Service) Apply(ctx context.Context, actor string) (Result, error) {
 	return res, nil
 }
 
-// release renvoie les versions disponibles, de l'installeur ou publiées.
-func (s *Service) release(ctx context.Context) (map[string]string, error) {
+// publicImages : registre où chaque version publiée existe.
+const publicImages = "ghcr.io/simbienvenuehoulboumi/"
+
+// release renvoie les versions disponibles, de l'installeur ou publiées. Une console installée depuis le registre
+// d'une organisation (paquet hors ligne) ne suit que son installeur : les images publiées n'y sont pas forcément.
+func (s *Service) release(ctx context.Context, consoleImage string) (map[string]string, error) {
 	installer, err := s.installerRelease(ctx)
-	if err != nil || s.online == nil {
+	if err != nil || s.online == nil || !strings.HasPrefix(consoleImage, publicImages) {
 		return installer, err
 	}
 	return newest(installer, s.online.Latest()), nil
