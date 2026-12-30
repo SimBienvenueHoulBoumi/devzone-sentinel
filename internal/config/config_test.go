@@ -3,6 +3,8 @@ package config
 import (
 	"testing"
 	"time"
+
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/updates"
 )
 
 func TestLoadDefaults(t *testing.T) {
@@ -239,5 +241,18 @@ func TestLoadActivityInvalid(t *testing.T) {
 		if _, err := Load(); err == nil {
 			t.Errorf("Load() with %s=%q: expected error", tc.key, tc.value)
 		}
+	}
+}
+
+func TestUpdateCheckURL(t *testing.T) {
+	for v, want := range map[string]string{"": updates.DefaultURL, "off": "", "https://example.org/v.json": "https://example.org/v.json"} {
+		t.Setenv("UPDATE_CHECK_URL", v)
+		if cfg, err := Load(); err != nil || cfg.UpdateCheckURL != want {
+			t.Errorf("%q: %q, %v", v, cfg.UpdateCheckURL, err)
+		}
+	}
+	t.Setenv("UPDATE_CHECK_URL", "http://example.org/v.json")
+	if _, err := Load(); err == nil {
+		t.Error("versions read over plain http")
 	}
 }
