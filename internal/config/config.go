@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/updates"
 )
 
 // Config holds sentinel settings loaded from environment variables.
@@ -58,6 +60,8 @@ type Config struct {
 	ActivityPruneInterval time.Duration
 	// ReleaseConfigMap : ConfigMap des versions disponibles, déposée par l'installeur (#220).
 	ReleaseConfigMap string
+	// UpdateCheckURL : versions publiées, relues chaque jour ; vide, la console ne les cherche pas.
+	UpdateCheckURL string
 	// ConsoleDeployment et WebDeployment : déploiements de la console et de son interface ; leur conteneur porte le
 	// même nom (manifeste devzonectl console install).
 	ConsoleDeployment string
@@ -89,6 +93,7 @@ func Load() (Config, error) {
 		DeployDomain:          "devzone.internal",
 		ClusterName:           "devzone",
 		ReleaseConfigMap:      "devzone-release",
+		UpdateCheckURL:        updates.DefaultURL,
 		ConsoleDeployment:     "sentinel",
 		WebDeployment:         "sentinel-web",
 	}
@@ -111,6 +116,14 @@ func Load() (Config, error) {
 	}
 	if v := os.Getenv("RELEASE_CONFIGMAP"); v != "" {
 		cfg.ReleaseConfigMap = v
+	}
+	switch v := os.Getenv("UPDATE_CHECK_URL"); {
+	case v == "off":
+		cfg.UpdateCheckURL = ""
+	case strings.HasPrefix(v, "https://"):
+		cfg.UpdateCheckURL = v
+	case v != "":
+		return Config{}, fmt.Errorf("UPDATE_CHECK_URL must be off or an https address, got %q", v)
 	}
 	if v := os.Getenv("CONSOLE_DEPLOYMENT"); v != "" {
 		cfg.ConsoleDeployment = v

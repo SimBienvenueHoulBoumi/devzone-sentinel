@@ -633,9 +633,18 @@ Limite : `POST` et `DELETE` partagent **10 écritures par minute**, au-delà 429
 
 ### Mises à jour : `/api/updates`
 
-Réservé à `superadmin` (sinon 403). Hors cluster, ou sans client Kubernetes : 503. Jamais d'office : l'installeur
-dépose les versions disponibles dans la ConfigMap `devzone-release` (clés `agent`, `sentinel`, `web`, au format
-`vX.Y.Z`), l'administrateur lance la mise à jour.
+Réservé à `superadmin` (sinon 403). Hors cluster, ou sans client Kubernetes : 503. Jamais d'office :
+l'administrateur lance la mise à jour. Les versions disponibles (`agent`, `sentinel`, `web`, au format `vX.Y.Z`)
+viennent de deux endroits :
+
+- **la publication** : la console lit au démarrage puis chaque jour le fichier `devzone-release.json` de la dernière
+  version de devzone-agent, un jeu de versions essayées ensemble. La requête ne dit rien de l'utilisateur ni de la
+  plateforme. `UPDATE_CHECK_URL` change l'adresse (HTTPS), `off` désactive cette lecture ;
+- **l'installeur** : la ConfigMap `devzone-release`, écrite par infra-ansible ou `devzonectl up`.
+
+Un seul jeu sert, entier : celui de la publication, sauf si l'une de ses versions est plus ancienne que celle de
+l'installeur. Une console installée depuis le registre d'une organisation (paquet hors ligne) ne suit que son
+installeur : les images publiées n'y sont pas forcément.
 
 `GET` renvoie les versions en service (images des déploiements `sentinel` et `sentinel-web`, version rapportée par
 chaque agent) et disponibles ; `update` n'est vrai que vers une version **plus récente** (un agent doit en plus être
