@@ -95,3 +95,9 @@ curl -H "X-Auth-Request-Groups: superadmin" http://127.0.0.1:8090/api/apps
   s'ouvre sans agent enregistré.
 - Les droits viennent de l'en-tête `X-Auth-Request-Groups` (`portal`, `superadmin`), posé en production par le SSO.
 - Pour l'interface : `devzone-sentinel-web`, `SENTINEL_API_URL=http://127.0.0.1:8090 DEV_GROUPS=superadmin npm run dev`.
+
+## Licence
+
+devzone est publié sous la [Business Source License 1.1](LICENSE). Vous pouvez l’utiliser librement, y compris en
+production et en entreprise ; vous ne pouvez pas le vendre ni le proposer à des tiers comme service. Chaque version passe
+sous licence Apache 2.0 quatre ans après sa publication.
