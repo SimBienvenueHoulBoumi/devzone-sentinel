@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/clusters"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/events"
 )
 
@@ -34,52 +36,9 @@ const mi = int64(1) << 20
 // ArgoCDMemoryBytes : mémoire demandée par Argo CD, toujours installé avec le socle.
 const ArgoCDMemoryBytes = 1024 * mi
 
-// Module est un module du catalogue fermé, aligné sur celui de l'agent (devzone-agent #29) :
-// la plateforme ne choisit que des noms, l'agent porte les charts et leurs versions.
-type Module struct {
-	Name        string `json:"name"`
-	MemoryBytes int64  `json:"memoryBytes"`
-	// Requires : modules à choisir avec celui-ci (l'agent refuse sinon).
-	Requires []string `json:"requires"`
-	// NeedsDomain : le module publie une adresse sous le domaine de la demande.
-	NeedsDomain bool `json:"needsDomain"`
-	// NeedsIssuer : le module exige l'émetteur autosigné (il vérifie Zitadel avec la CA de son certificat).
-	NeedsIssuer bool `json:"needsIssuer"`
-}
-
-// catalog est l'ordre d'installation proposé à la console.
-var catalog = []Module{
-	{Name: "traefik", MemoryBytes: 256 * mi},
-	{Name: "cert-manager", MemoryBytes: 512 * mi},
-	{Name: "cloudnative-pg", MemoryBytes: 256 * mi},
-	{Name: "kyverno", MemoryBytes: 1024 * mi},
-	{Name: "harbor", MemoryBytes: 2048 * mi},
-	{Name: "zitadel", MemoryBytes: 1536 * mi, Requires: []string{"traefik", "cloudnative-pg"}, NeedsDomain: true},
-	{Name: "sso", MemoryBytes: 128 * mi, Requires: []string{"traefik", "cert-manager", "zitadel"}, NeedsDomain: true, NeedsIssuer: true},
-	{Name: "nexus", MemoryBytes: 3072 * mi, Requires: []string{"traefik"}, NeedsDomain: true},
-	{Name: "monitoring", MemoryBytes: 2048 * mi, Requires: []string{"traefik"}, NeedsDomain: true},
-	{Name: "gitlab", MemoryBytes: 5 * 1024 * mi, Requires: []string{"traefik", "cloudnative-pg"}, NeedsDomain: true},
-	{Name: "devzone-org-operator", MemoryBytes: 256 * mi, Requires: []string{"zitadel"}, NeedsDomain: true},
-}
-
-// Catalog renvoie une copie du catalogue des modules du socle ; requires vaut [] plutôt que null.
-func Catalog() []Module {
-	out := make([]Module, len(catalog))
-	for i, m := range catalog {
-		m.Requires = append([]string{}, m.Requires...)
-		out[i] = m
-	}
-	return out
-}
-
 // inCatalog indique si le nom désigne un module du catalogue.
-func inCatalog(name string) bool {
-	for _, m := range catalog {
-		if m.Name == name {
-			return true
-		}
-	}
-	return false
+func inCatalog(catalog []clusters.Module, name string) bool {
+	return slices.ContainsFunc(catalog, func(m clusters.Module) bool { return m.Name == name })
 }
 
 // BootstrapRequest est la dernière demande de bootstrap d'un cluster et la réponse de son agent.
@@ -98,14 +57,14 @@ type BootstrapRequest struct {
 
 // resolveModules vérifie les noms choisis (catalogue, sans doublon, dépendances présentes) et les renvoie dans
 // l'ordre du catalogue (dépendances d'abord), avec leur mémoire cumulée, Argo CD compris, et le besoin d'un domaine.
-func resolveModules(names []string) ([]string, int64, bool, error) {
+func resolveModules(catalog []clusters.Module, names []string) ([]string, int64, bool, error) {
 	if len(names) == 0 {
 		return nil, 0, false, ErrNoModules
 	}
 	chosen := map[string]bool{}
 	for _, name := range names {
 		name = strings.TrimSpace(name)
-		if !inCatalog(name) {
+		if !inCatalog(catalog, name) {
 			return nil, 0, false, ErrUnknownModule
 		}
 		chosen[name] = true
@@ -132,7 +91,7 @@ func resolveModules(names []string) ([]string, int64, bool, error) {
 // bootstrapParams construit les paramètres signés : modules, puis domaine et émetteur s'ils sont choisis.
 // Refus : domaine manquant (module qui en a besoin) ou invalide, émetteur inconnu, sans cert-manager, ou absent
 // pour un module qui l'exige (sso).
-func bootstrapParams(modules []string, needsDomain bool, domain, issuer string) (string, error) {
+func bootstrapParams(catalog []clusters.Module, modules []string, needsDomain bool, domain, issuer string) (string, error) {
 	params := "modules=" + strings.Join(modules, ",")
 	if domain != "" {
 		if len(domain) > 253 || !domainRe.MatchString(domain) {
@@ -184,15 +143,16 @@ func (s *Service) RequestBootstrap(ctx context.Context, clusterID, actor string,
 	if !s.Enabled() {
 		return Instruction{}, ErrUnavailable
 	}
-	modules, needed, needsDomain, err := resolveModules(input.Modules)
-	if err != nil {
-		return Instruction{}, err
-	}
-	params, err := bootstrapParams(modules, needsDomain, input.Domain, input.Issuer)
-	if err != nil {
-		return Instruction{}, err
-	}
 	view, err := s.clusterView(ctx, clusterID)
+	if err != nil {
+		return Instruction{}, err
+	}
+	catalog := view.Base.CatalogOrLegacy()
+	modules, needed, needsDomain, err := resolveModules(catalog, input.Modules)
+	if err != nil {
+		return Instruction{}, err
+	}
+	params, err := bootstrapParams(catalog, modules, needsDomain, input.Domain, input.Issuer)
 	if err != nil {
 		return Instruction{}, err
 	}
@@ -337,12 +297,12 @@ func (s *Service) RequestRemoval(ctx context.Context, clusterID, actor, name str
 	if !s.Enabled() {
 		return Instruction{}, ErrUnavailable
 	}
-	if !inCatalog(name) {
-		return Instruction{}, ErrUnknownModule
-	}
 	view, err := s.clusterView(ctx, clusterID)
 	if err != nil {
 		return Instruction{}, err
+	}
+	if !inCatalog(view.Base.CatalogOrLegacy(), name) {
+		return Instruction{}, ErrUnknownModule
 	}
 	if view.Base == nil || !view.Base.Allowed {
 		return Instruction{}, ErrBootstrapForbidden

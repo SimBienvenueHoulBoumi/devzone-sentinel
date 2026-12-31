@@ -70,12 +70,12 @@ func (h *Handler) handleClusterAudit(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodGet:
-		exists, err := h.auditClusterExists(r.Context(), clusterID)
+		view, err := h.auditCluster(r.Context(), clusterID)
 		if err != nil {
 			h.writeClusterError(w, err)
 			return
 		}
-		if !exists {
+		if view == nil {
 			writeError(w, http.StatusNotFound, "not_found")
 			return
 		}
@@ -98,18 +98,18 @@ func (h *Handler) handleClusterAudit(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// auditClusterExists checks that the cluster belongs to the registry before reading or writing its audit.
-func (h *Handler) auditClusterExists(ctx context.Context, clusterID string) (bool, error) {
+// auditCluster returns the registered cluster before its audit or base is read or written; nil when it is unknown.
+func (h *Handler) auditCluster(ctx context.Context, clusterID string) (*clusters.View, error) {
 	views, err := h.registry.List(ctx)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	for _, v := range views {
-		if v.ID == clusterID {
-			return true, nil
+	for i := range views {
+		if views[i].ID == clusterID {
+			return &views[i], nil
 		}
 	}
-	return false, nil
+	return nil, nil
 }
 
 // writeAuditError translates audit service errors into HTTP status codes without internal detail.

@@ -4,23 +4,28 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/clusters"
 )
 
+// catalog is the one of the agents that do not send theirs yet.
+var catalog = (*clusters.Base)(nil).CatalogOrLegacy()
+
 func TestResolveModulesOrdersAndChecksDependencies(t *testing.T) {
-	modules, total, needsDomain, err := resolveModules([]string{"zitadel", "cloudnative-pg", "traefik", "traefik"})
+	modules, total, needsDomain, err := resolveModules(catalog, []string{"zitadel", "cloudnative-pg", "traefik", "traefik"})
 	if err != nil {
 		t.Fatalf("resolveModules: %v", err)
 	}
 	if strings.Join(modules, ",") != "traefik,cloudnative-pg,zitadel" || !needsDomain {
 		t.Errorf("modules = %v, needsDomain = %v", modules, needsDomain)
 	}
-	if want := ArgoCDMemoryBytes + (256+256+1536)*mi; total != want {
+	if want := ArgoCDMemoryBytes + (256+256+1536)<<20; total != want {
 		t.Errorf("total = %d, want %d", total, want)
 	}
-	if _, _, _, err := resolveModules([]string{"zitadel", "traefik"}); !errors.Is(err, ErrMissingDependency) {
+	if _, _, _, err := resolveModules(catalog, []string{"zitadel", "traefik"}); !errors.Is(err, ErrMissingDependency) {
 		t.Errorf("missing cloudnative-pg: err = %v", err)
 	}
-	if _, _, _, err := resolveModules([]string{"evil"}); !errors.Is(err, ErrUnknownModule) {
+	if _, _, _, err := resolveModules(catalog, []string{"evil"}); !errors.Is(err, ErrUnknownModule) {
 		t.Errorf("unknown module: err = %v", err)
 	}
 }
@@ -49,30 +54,10 @@ func TestBootstrapParams(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := bootstrapParams(tt.modules, tt.needsDomain, tt.domain, tt.issuer)
+			got, err := bootstrapParams(catalog, tt.modules, tt.needsDomain, tt.domain, tt.issuer)
 			if got != tt.want || !errors.Is(err, tt.err) {
 				t.Errorf("bootstrapParams = %q, %v; want %q, %v", got, err, tt.want, tt.err)
 			}
 		})
-	}
-}
-
-func TestCatalogExposesDependencies(t *testing.T) {
-	for _, m := range Catalog() {
-		if m.Requires == nil {
-			t.Errorf("%s: requires is null", m.Name)
-		}
-		if m.Name == "gitlab" && (!m.NeedsDomain || len(m.Requires) != 2 || m.Requires[1] != "cloudnative-pg") {
-			t.Errorf("gitlab module = %+v", m)
-		}
-		if m.Name == "sso" && (!m.NeedsDomain || !m.NeedsIssuer || strings.Join(m.Requires, ",") != "traefik,cert-manager,zitadel") {
-			t.Errorf("sso module = %+v", m)
-		}
-		if m.Name == "devzone-org-operator" && (!m.NeedsDomain || len(m.Requires) != 1 || m.Requires[0] != "zitadel") {
-			t.Errorf("operator module = %+v", m)
-		}
-		if (m.Name == "nexus" || m.Name == "monitoring") && (!m.NeedsDomain || len(m.Requires) != 1 || m.Requires[0] != "traefik") {
-			t.Errorf("%s = %+v", m.Name, m)
-		}
 	}
 }

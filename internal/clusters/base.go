@@ -24,6 +24,8 @@ type Base struct {
 	Phase   string         `json:"phase,omitempty"`
 	Error   string         `json:"error,omitempty"`
 	Modules []ModuleStatus `json:"modules"`
+	// Catalog : description de chaque module ; celle des agents plus anciens est complétée à la lecture (List).
+	Catalog []Module `json:"catalog,omitempty"`
 }
 
 // ModuleStatus : synchronisation et santé de l'Application Argo CD d'un module.
@@ -102,7 +104,7 @@ func validBase(b *Base) bool {
 	if b == nil {
 		return true
 	}
-	if !validPhases[b.Phase] || len(b.Error) > maxBaseError || len(b.Modules) > maxBaseModules {
+	if !validPhases[b.Phase] || len(b.Error) > maxBaseError || len(b.Modules) > maxBaseModules || !validCatalog(b.Catalog) {
 		return false
 	}
 	for _, m := range b.Modules {
