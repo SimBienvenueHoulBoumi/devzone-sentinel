@@ -20,6 +20,7 @@ type bootstrapState struct {
 	Request           *audit.BootstrapRequest `json:"request"`
 	Removal           *audit.RemovalRequest   `json:"removal"`
 	Standby           *audit.StandbyRequest   `json:"standby"`
+	Version           *audit.VersionRequest   `json:"version"`
 }
 
 // handleClusterBootstrap routes /api/clusters/{id}/bootstrap: GET (portal or superadmin) reads the catalog and
@@ -66,6 +67,9 @@ func (h *Handler) handleClusterBootstrap(w http.ResponseWriter, r *http.Request,
 		}
 		if req, ok := h.auditSvc.Standby(clusterID); ok {
 			state.Standby = &req
+		}
+		if req, ok := h.auditSvc.Version(clusterID); ok {
+			state.Version = &req
 		}
 		writeJSON(w, http.StatusOK, state)
 		return
@@ -173,6 +177,46 @@ func (h *Handler) handleModuleStandby(w http.ResponseWriter, r *http.Request, cl
 	})
 }
 
+// handleModuleVersion routes PUT /api/clusters/{id}/bootstrap/modules/{name}/version (superadmin): asks the connected
+// agent to move the service to the version it knows, or back to the previous one.
+func (h *Handler) handleModuleVersion(w http.ResponseWriter, r *http.Request, clusterID, module string) {
+	if r.Method != http.MethodPut {
+		w.Header().Set("Allow", "PUT")
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		return
+	}
+	if !h.groups(r)["superadmin"] {
+		writeError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	if h.registry == nil || h.auditSvc == nil || !h.auditSvc.Enabled() {
+		writeError(w, http.StatusServiceUnavailable, "unavailable")
+		return
+	}
+	raw, ok := readLimitedBody(w, r, bootstrapBodyLimit)
+	if !ok {
+		return
+	}
+	var body struct {
+		To string `json:"to"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil || (body.To != audit.ToNew && body.To != audit.ToPrevious) {
+		writeError(w, http.StatusBadRequest, "bad_request")
+		return
+	}
+	ins, err := h.auditSvc.RequestVersion(r.Context(), clusterID, deployAuthor(r), module, body.To == audit.ToPrevious)
+	if err != nil {
+		h.writeBootstrapError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{
+		"instructionId": ins.ID,
+		"expiresAt":     ins.ExpiresAt,
+	})
+}
+
 // writeBootstrapError translates the bootstrap refusals into status codes the console can explain.
 func (h *Handler) writeBootstrapError(w http.ResponseWriter, err error) {
 	switch {
@@ -188,6 +232,12 @@ func (h *Handler) writeBootstrapError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "module_not_installed")
 	case errors.Is(err, audit.ErrStandbyUnsupported):
 		writeError(w, http.StatusConflict, "standby_unsupported")
+	case errors.Is(err, audit.ErrNoVersion):
+		writeError(w, http.StatusConflict, "no_version")
+	case errors.Is(err, audit.ErrModuleAsleep):
+		writeError(w, http.StatusConflict, "module_asleep")
+	case errors.Is(err, audit.ErrModuleMoving):
+		writeError(w, http.StatusConflict, "module_updating")
 	case errors.Is(err, audit.ErrNotErasable):
 		writeError(w, http.StatusConflict, "not_erasable")
 	case errors.Is(err, audit.ErrModuleRemoving):

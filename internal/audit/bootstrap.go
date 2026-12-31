@@ -291,7 +291,7 @@ func validAgentRefusal(accepted bool, reason string) bool {
 		return reason == ""
 	}
 	switch reason {
-	case "not_allowed", "invalid_modules", "busy", "invalid_version", "failed", "unsupported", "invalid_target", "protected", "not_installed":
+	case "not_allowed", "invalid_modules", "busy", "invalid_version", "failed", "unsupported", "invalid_target", "protected", "not_installed", "asleep", "no_version":
 		return true
 	}
 	return false

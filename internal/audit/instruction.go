@@ -65,7 +65,7 @@ type Instruction struct {
 // ValidAction reports whether action belongs to the closed list of the contract.
 func ValidAction(action string) bool {
 	switch action {
-	case ActionInventory, ActionBootstrap, ActionRemoveModule, ActionUpgrade, ActionRepair, ActionStandby:
+	case ActionInventory, ActionBootstrap, ActionRemoveModule, ActionUpgrade, ActionRepair, ActionStandby, ActionUpdate:
 		return true
 	}
 	return false

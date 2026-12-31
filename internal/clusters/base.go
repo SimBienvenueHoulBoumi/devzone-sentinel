@@ -43,6 +43,43 @@ type ModuleStatus struct {
 	Erasable bool `json:"erasable,omitempty"`
 	// Attention : l'agent ne peut pas remettre seul ce module en état ; Message dit pourquoi.
 	Attention bool `json:"attention,omitempty"`
+	// Version : celle du service en place. Available : celle que l'agent peut installer, plus récente ; Security : elle
+	// corrige une faille publiée. Previous : version à laquelle revenir. Absentes d'un agent plus ancien.
+	Version   string `json:"version,omitempty"`
+	Available string `json:"available,omitempty"`
+	Security  bool   `json:"security,omitempty"`
+	Previous  string `json:"previous,omitempty"`
+	// Update : mise à jour en cours, ou en échec.
+	Update *ModuleUpdate `json:"update,omitempty"`
+}
+
+// StepFailed : la dernière mise à jour du service a échoué ; toute autre étape avance encore.
+const StepFailed = "failed"
+
+// updateSteps : étapes d'une mise à jour rapportées par l'agent.
+var updateSteps = map[string]bool{"stopping": true, "copying": true, "applying": true, "starting": true, StepFailed: true}
+
+// ModuleUpdate : mise à jour d'un service (Back : retour à la version précédente), et pourquoi elle a échoué.
+type ModuleUpdate struct {
+	Step  string `json:"step"`
+	Back  bool   `json:"back,omitempty"`
+	From  string `json:"from,omitempty"`
+	To    string `json:"to,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+// Moving : la mise à jour avance encore.
+func (u *ModuleUpdate) Moving() bool { return u != nil && u.Step != StepFailed }
+
+// validUpdate borne les versions et la mise à jour d'un module.
+func validUpdate(m ModuleStatus) bool {
+	for _, v := range []string{m.Version, m.Available, m.Previous} {
+		if len(v) > maxFieldLen {
+			return false
+		}
+	}
+	u := m.Update
+	return u == nil || updateSteps[u.Step] && len(u.From) <= maxFieldLen && len(u.To) <= maxFieldLen && len(u.Error) <= maxModuleMessage
 }
 
 // maxModuleURL borne l'adresse d'un module, comme l'agent.
@@ -70,7 +107,7 @@ func validBase(b *Base) bool {
 	}
 	for _, m := range b.Modules {
 		if m.Name == "" || len(m.Name) > maxProfileName || len(m.Sync) > maxFieldLen || len(m.Health) > maxFieldLen ||
-			len(m.Message) > maxModuleMessage || !validModuleURL(m.URL) {
+			len(m.Message) > maxModuleMessage || !validModuleURL(m.URL) || !validUpdate(m) {
 			return false
 		}
 	}
@@ -102,6 +139,34 @@ func serviceEvents(cluster string, st map[string]bool, b *Base) []events.Event {
 			out = append(out, events.Event{Source: events.SourceAgent, Kind: events.KindAppRecovered,
 				Severity: events.SeverityInfo, Subject: cluster + "/" + name, Message: "service settings back to normal"})
 		}
+	}
+	return out
+}
+
+// updateEvents dit une fois comment s'est terminée la mise à jour de chaque service. st retient la dernière vue.
+func updateEvents(cluster string, st map[string]ModuleUpdate, b *Base) []events.Event {
+	if b == nil {
+		return nil
+	}
+	var out []events.Event
+	for _, m := range b.Modules {
+		last, seen := st[m.Name]
+		if m.Update != nil {
+			st[m.Name] = *m.Update
+		} else {
+			delete(st, m.Name)
+		}
+		ev := events.Event{Source: events.SourceAgent, Kind: events.KindInfo, Subject: cluster + "/" + m.Name}
+		switch {
+		// Vue seulement en échec (console redémarrée) : elle est déjà ancienne, rien n'est répété.
+		case !seen || !last.Moving() || m.Update.Moving():
+			continue
+		case m.Update == nil:
+			ev.Severity, ev.Message = events.SeverityInfo, "now runs version "+last.To
+		default:
+			ev.Severity, ev.Message = events.SeverityWarning, "update to version "+m.Update.To+" failed: "+m.Update.Error
+		}
+		out = append(out, ev)
 	}
 	return out
 }

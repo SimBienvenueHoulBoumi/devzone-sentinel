@@ -10,6 +10,8 @@ import (
 func TestValidBase(t *testing.T) {
 	ok := &Base{Allowed: true, Phase: "applying", Modules: []ModuleStatus{{Name: "traefik", Sync: "Synced", Health: "Healthy", URL: "https://traefik.example.org/"},
 		{Name: "nexus", Sync: "Synced", Health: "Degraded", Message: "Job/devzone-nexus-nexus3-config-1: " + strings.Repeat("é", 160)}}}
+	ok.Modules = append(ok.Modules, ModuleStatus{Name: "gitlab", Version: "19.6.3", Available: "19.6.4", Security: true, Previous: "19.6.2",
+		Update: &ModuleUpdate{Step: "copying", From: "19.6.3", To: "19.6.4"}})
 	if !validBase(nil) || !validBase(ok) {
 		t.Fatal("valid base refused")
 	}
@@ -18,16 +20,19 @@ func TestValidBase(t *testing.T) {
 		many[i].Name = "m"
 	}
 	for name, b := range map[string]*Base{
-		"unknown phase":   {Phase: "hacked"},
-		"error too long":  {Phase: "failed", Error: strings.Repeat("e", maxBaseError+1)},
-		"too many":        {Modules: many},
-		"unnamed module":  {Modules: []ModuleStatus{{Sync: "Synced"}}},
-		"health too long": {Modules: []ModuleStatus{{Name: "m", Health: strings.Repeat("h", maxFieldLen+1)}}},
-		"cause too long":  {Modules: []ModuleStatus{{Name: "m", Health: "Degraded", Message: strings.Repeat("c", maxModuleMessage+1)}}},
-		"plain http url":  {Modules: []ModuleStatus{{Name: "m", URL: "http://m.example.org/"}}},
-		"script url":      {Modules: []ModuleStatus{{Name: "m", URL: "javascript:alert(1)"}}},
-		"url with user":   {Modules: []ModuleStatus{{Name: "m", URL: "https://u:p@m.example.org/"}}},
-		"url too long":    {Modules: []ModuleStatus{{Name: "m", URL: "https://m.example.org/" + strings.Repeat("a", maxModuleURL)}}},
+		"unknown phase":    {Phase: "hacked"},
+		"error too long":   {Phase: "failed", Error: strings.Repeat("e", maxBaseError+1)},
+		"too many":         {Modules: many},
+		"unnamed module":   {Modules: []ModuleStatus{{Sync: "Synced"}}},
+		"health too long":  {Modules: []ModuleStatus{{Name: "m", Health: strings.Repeat("h", maxFieldLen+1)}}},
+		"cause too long":   {Modules: []ModuleStatus{{Name: "m", Health: "Degraded", Message: strings.Repeat("c", maxModuleMessage+1)}}},
+		"plain http url":   {Modules: []ModuleStatus{{Name: "m", URL: "http://m.example.org/"}}},
+		"script url":       {Modules: []ModuleStatus{{Name: "m", URL: "javascript:alert(1)"}}},
+		"url with user":    {Modules: []ModuleStatus{{Name: "m", URL: "https://u:p@m.example.org/"}}},
+		"url too long":     {Modules: []ModuleStatus{{Name: "m", URL: "https://m.example.org/" + strings.Repeat("a", maxModuleURL)}}},
+		"unknown step":     {Modules: []ModuleStatus{{Name: "m", Update: &ModuleUpdate{Step: "hacked"}}}},
+		"version too long": {Modules: []ModuleStatus{{Name: "m", Available: strings.Repeat("1", maxFieldLen+1)}}},
+		"reason too long":  {Modules: []ModuleStatus{{Name: "m", Update: &ModuleUpdate{Step: StepFailed, Error: strings.Repeat("e", maxModuleMessage+1)}}}},
 	} {
 		if validBase(b) {
 			t.Errorf("%s accepted", name)
@@ -62,5 +67,25 @@ func TestServiceEventsOpenAndCloseOnce(t *testing.T) {
 	}
 	if got := serviceEvents("local", st, &Base{}); len(got) != 0 {
 		t.Errorf("closed twice: %+v", got)
+	}
+}
+
+func TestUpdateEventsTellTheEndOnce(t *testing.T) {
+	st := map[string]ModuleUpdate{}
+	at := func(u *ModuleUpdate) *Base { return &Base{Modules: []ModuleStatus{{Name: "gitlab", Update: u}}} }
+	moving := &ModuleUpdate{Step: "copying", To: "19.6.4"}
+	failed := &ModuleUpdate{Step: StepFailed, To: "19.6.4", Error: "no space"}
+	for i, step := range []struct {
+		base *Base
+		want string
+	}{
+		{at(failed), ""}, // seen after a restart of the console: already old.
+		{at(moving), ""}, {nil, ""}, {at(failed), "failed: no space"}, {at(failed), ""},
+		{at(moving), ""}, {at(nil), "now runs version 19.6.4"}, {at(nil), ""},
+	} {
+		got := updateEvents("local", st, step.base)
+		if (step.want == "") != (len(got) == 0) || len(got) == 1 && !strings.Contains(got[0].Message, step.want) {
+			t.Errorf("step %d: events = %+v, want %q", i, got, step.want)
+		}
 	}
 }
