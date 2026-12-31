@@ -96,6 +96,8 @@ type presence struct {
 	health healthState
 	// attention : services dont l'alerte est ouverte.
 	attention map[string]bool
+	// updates : dernière mise à jour vue pour chaque service.
+	updates map[string]ModuleUpdate
 }
 
 // Registry tient le registre des clusters : enregistrements en attente, échange des jetons, présence des agents.
@@ -305,6 +307,12 @@ func (r *Registry) Heartbeat(cluster Cluster, info AgentInfo) error {
 			p.attention = map[string]bool{}
 		}
 		for _, ev := range serviceEvents(cluster.Name, p.attention, info.Base) {
+			r.bus.Publish(ev)
+		}
+		if p.updates == nil {
+			p.updates = map[string]ModuleUpdate{}
+		}
+		for _, ev := range updateEvents(cluster.Name, p.updates, info.Base) {
 			r.bus.Publish(ev)
 		}
 	}

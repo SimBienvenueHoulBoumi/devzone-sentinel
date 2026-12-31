@@ -27,6 +27,10 @@ func (h *Handler) handleClusterAudit(w http.ResponseWriter, r *http.Request) {
 		h.handleModuleStandby(w, r, parts[0], parts[3])
 		return
 	}
+	if len(parts) == 5 && parts[0] != "" && parts[1] == "bootstrap" && parts[2] == "modules" && parts[3] != "" && parts[4] == "version" {
+		h.handleModuleVersion(w, r, parts[0], parts[3])
+		return
+	}
 	if len(parts) == 4 && parts[0] != "" && parts[1] == "bootstrap" && parts[2] == "modules" && parts[3] != "" {
 		h.handleBootstrapModule(w, r, parts[0], parts[3])
 		return

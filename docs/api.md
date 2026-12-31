@@ -889,10 +889,12 @@ Catalogue du socle et dernière demande. Ouvert au rôle `portal` ou `superadmin
     "requestedAt": "2026-12-20T12:20:00Z",
     "answered": true,
     "accepted": true
-  }
+  },
+  "version": null
 }
 ```
 
+- `version` : dernier changement de version demandé (`module`, `to`, `version`, `actor`, `requestedAt`, `answered`, `accepted`, `error`), `null` sans demande.
 - `standby` (dernière mise en veille ou dernier réveil) vaut `null` sans demande.
 - `request` vaut `null` sans demande ; `removal` (dernier retrait de module) vaut `null` sans retrait ; `answered` reste faux tant que l'agent n'a pas répondu, `error` porte son refus. En mémoire, comme les rapports d'audit.
 - Erreurs : 403 ; 404 si le cluster est inconnu ; 405 ; 503 sans clé ou registre indisponible.
@@ -905,6 +907,15 @@ Réponse **202** : `{"instructionId": "…", "expiresAt": "…"}`. La réponse d
 
 - Un événement `cluster` de source `agent` est publié à la réponse : retrait (`info`) ou refus (`warning`, `not_allowed`, `invalid_modules`, `not_erasable` ou `busy` pendant une installation).
 - Erreurs : 400 `{"error":"invalid_modules"}` (module hors catalogue), `{"error":"bad_request"}` (`data` inconnu) ; 403 ; 404 ; 405 ; 409 `{"error":"bootstrap_not_allowed"}`, `{"error":"module_not_installed"}` (absent de `base.modules`), `{"error":"module_removing"}`, `{"error":"not_erasable"}` (module sans `erasable`, ou agent trop ancien) ; 503 sans clé, sans agent connecté ou registre indisponible.
+
+### `PUT /api/clusters/{id}/bootstrap/modules/{name}/version`
+
+Demande à l'agent connecté de mettre un service à jour (`{"to": "new"}`) ou de le ramener à sa version précédente (`{"to": "previous"}`). La version vient toujours de l'agent. Il arrête le service, copie ses données, puis change la version ; le retour remet cette copie, et ce qui a été écrit depuis est perdu. Réservé au **superadmin**. Mêmes prérequis que `POST`.
+
+Réponse **202** : `{"instructionId": "…", "expiresAt": "…"}`. Dans `base.modules[]` : `version` (en place), `available` (à installer), `security` (corrige une faille publiée), `previous` (à laquelle revenir), `update` (`step` : `stopping`, `copying`, `applying`, `starting` ou `failed` ; `back`, `from`, `to`, `error`). Champs absents d'un agent plus ancien.
+
+- Des événements `info` de source `agent` sont publiés à la réponse et à la fin ; un refus ou un échec est en `warning`.
+- Erreurs : 400 `{"error":"invalid_modules"}`, `{"error":"bad_request"}` ; 403 ; 404 ; 405 ; 409 `{"error":"bootstrap_not_allowed"}`, `{"error":"module_not_installed"}`, `{"error":"no_version"}`, `{"error":"module_asleep"}`, `{"error":"module_updating"}`, `{"error":"module_removing"}` ; 503 sans clé, sans agent connecté ou registre indisponible.
 
 ### `PUT /api/clusters/{id}/bootstrap/modules/{name}/standby`
 
