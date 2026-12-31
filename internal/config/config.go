@@ -43,7 +43,7 @@ type Config struct {
 	DeployProject string
 	// DeployTokenFile est le fichier qui contient le jeton GitLab ; jamais le jeton lui-même.
 	DeployTokenFile string
-	// DeployRegistry est le préfixe obligatoire des images déployées, terminé par « / ».
+	// DeployRegistry est le préfixe obligatoire des images déployées, terminé par « / » ; vide, aucun registre n'est réglé et tout déploiement est refusé.
 	DeployRegistry string
 	// DeployNamespaces liste les namespaces cibles autorisés.
 	DeployNamespaces []string
@@ -87,7 +87,6 @@ func Load() (Config, error) {
 		// Une semaine : au-delà, une activité résolue n'apporte plus rien (choix de l'utilisateur, réglable).
 		ActivityRetentionDays: 7,
 		ActivityPruneInterval: time.Hour,
-		DeployRegistry:        "harbor.devzone.internal/",
 		DeployNamespaces:      []string{"devzone-apps"},
 		DeployRoles:           []string{"portal"},
 		DeployDomain:          "devzone.internal",
@@ -192,7 +191,7 @@ func Load() (Config, error) {
 		cfg.DeployRegistry = v
 	}
 	// Sans « / » final, le préfixe « harbor.devzone.internal » laisserait passer « harbor.devzone.internal.evil/… ».
-	if !strings.HasSuffix(cfg.DeployRegistry, "/") {
+	if cfg.DeployRegistry != "" && !strings.HasSuffix(cfg.DeployRegistry, "/") {
 		cfg.DeployRegistry += "/"
 	}
 	if v := listEnv("DEPLOY_NAMESPACES"); v != nil {

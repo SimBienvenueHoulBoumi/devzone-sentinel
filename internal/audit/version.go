@@ -46,12 +46,12 @@ func (s *Service) RequestVersion(ctx context.Context, clusterID, actor, name str
 	if !s.Enabled() {
 		return Instruction{}, ErrUnavailable
 	}
-	if !inCatalog(name) {
-		return Instruction{}, ErrUnknownModule
-	}
 	view, err := s.clusterView(ctx, clusterID)
 	if err != nil {
 		return Instruction{}, err
+	}
+	if !inCatalog(view.Base.CatalogOrLegacy(), name) {
+		return Instruction{}, ErrUnknownModule
 	}
 	if view.Base == nil || !view.Base.Allowed {
 		return Instruction{}, ErrBootstrapForbidden

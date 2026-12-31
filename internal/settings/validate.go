@@ -53,6 +53,9 @@ func ValidateValues(values map[string]string) []FieldError {
 // validateField renvoie le message d'erreur d'une valeur, ou « » si elle est valide.
 func validateField(key, value string) string {
 	if value == "" {
+		if key == KeyRegistryURL {
+			return "" // Registre facultatif : sans lui, rien n'est contrôlé et aucun déploiement n'est accepté.
+		}
 		return "value required"
 	}
 	switch key {

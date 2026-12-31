@@ -69,6 +69,8 @@ func (h *Handler) handleMembers(w http.ResponseWriter, r *http.Request) {
 			writeMembersError(w, err)
 			return
 		}
+		catalog, installed := h.modules(r.Context())
+		members.Describe(overview.Roles, catalog, installed)
 		writeJSON(w, http.StatusOK, overview)
 		return
 	}

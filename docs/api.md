@@ -92,10 +92,14 @@ Réponse :
     "healthy": false,
     "reason": "NotReady",
     "since": "2026-01-01T00:20:00Z",
-    "repairsLastHour": 2
+    "repairsLastHour": 2,
+    "part": "application"
   }
 ]
 ```
+
+`part` : `application` (déployée par un utilisateur), `service` (installé depuis la console) ou `platform` (pièce de la
+plateforme ou de Kubernetes), d'après le namespace et le catalogue de l'agent.
 
 Erreur 403 : `{"error":"forbidden"}`.
 
@@ -567,7 +571,7 @@ Corps (JSON) :
 Règles de validation :
 - `name` : nom DNS-1123 de 40 caractères au plus ;
 - `namespace` : l'un des namespaces de `DEPLOY_NAMESPACES` (défaut `devzone-apps`) ;
-- `image` : doit commencer par `DEPLOY_REGISTRY` (défaut `harbor.devzone.internal/`), avec un tag explicite ; le tag `latest` est refusé ;
+- `image` : doit commencer par `DEPLOY_REGISTRY` (facultatif ; sans registre réglé, tout déploiement est refusé), avec un tag explicite ; le tag `latest` est refusé ;
 - `port` : de 1 à 65535 ;
 - `role` : l'un des rôles de `DEPLOY_ROLES` (défaut `portal`) ;
 - `replicas` : de 1 à 5 ;
@@ -729,7 +733,7 @@ Clés de la ConfigMap (contrat avec l'infrastructure) :
 | `gitops.url` | URL `https://` de GitLab, sans chemin (ex. `https://gitlab.devzone.internal`) |
 | `gitops.project` | projet des déploiements, au format `groupe/projet` |
 | `gitops.branch` | branche Git (`main`) |
-| `registry.url` | URL `https://` de Harbor, sans chemin |
+| `registry.url` | URL `https://` de Harbor, sans chemin ; vide sans registre |
 | `registry.project` | projet Harbor des applications |
 | `repair.mode` | `off` (aucune action, même demandée à la main), `dry-run` (rien d'automatique) ou `active` |
 | `activity.retentionDays` | délai de conservation des activités résolues, en jours : `0` (ne jamais supprimer) à `3650` |
@@ -848,22 +852,16 @@ Réponse **202** : `{"instructionId": "…", "expiresAt": "…"}`, comme pour l'
 
 ### `GET /api/clusters/{id}/bootstrap`
 
-Catalogue du socle et dernière demande. Ouvert au rôle `portal` ou `superadmin`.
+Catalogue du socle, envoyé par l'agent dans ses battements (`base.catalog`), et dernière demande. Ouvert au rôle `portal` ou `superadmin`.
 
 ```json
 {
   "catalog": [
-    {"name": "traefik", "memoryBytes": 268435456, "requires": [], "needsDomain": false, "needsIssuer": false},
-    {"name": "cert-manager", "memoryBytes": 536870912, "requires": [], "needsDomain": false, "needsIssuer": false},
-    {"name": "cloudnative-pg", "memoryBytes": 268435456, "requires": [], "needsDomain": false, "needsIssuer": false},
-    {"name": "kyverno", "memoryBytes": 1073741824, "requires": [], "needsDomain": false, "needsIssuer": false},
-    {"name": "harbor", "memoryBytes": 2147483648, "requires": [], "needsDomain": false, "needsIssuer": false},
-    {"name": "zitadel", "memoryBytes": 1610612736, "requires": ["traefik", "cloudnative-pg"], "needsDomain": true, "needsIssuer": false},
-    {"name": "sso", "memoryBytes": 134217728, "requires": ["traefik", "cert-manager", "zitadel"], "needsDomain": true, "needsIssuer": true},
-    {"name": "nexus", "memoryBytes": 3221225472, "requires": ["traefik"], "needsDomain": true, "needsIssuer": false},
-    {"name": "monitoring", "memoryBytes": 2147483648, "requires": ["traefik"], "needsDomain": true, "needsIssuer": false},
-    {"name": "gitlab", "memoryBytes": 5368709120, "requires": ["traefik", "cloudnative-pg"], "needsDomain": true, "needsIssuer": false},
-    {"name": "devzone-org-operator", "memoryBytes": 268435456, "requires": ["zitadel"], "needsDomain": true, "needsIssuer": false}
+    {"name": "gitlab", "title": {"fr": "GitLab", "en": "GitLab"},
+     "about": {"fr": "Dépôts Git et intégration continue.", "en": "Git repositories and continuous integration."},
+     "service": true, "offered": true, "secret": "gitlab/gitlab-root", "roles": [{"key": "gitlab-user", "level": "use"}],
+     "namespace": "gitlab", "memoryBytes": 5368709120, "requires": ["traefik", "cloudnative-pg"],
+     "needsDomain": true, "needsIssuer": false}
   ],
   "argocdMemoryBytes": 1073741824,
   "request": {
@@ -947,7 +945,9 @@ service, relu à chaque appel), facultatifs `ZITADEL_HOST` (en-tête Host si l'a
 }
 ```
 
-`service` et `level` (`read`, `use`, `administer`) : ce que le rôle ouvre ; absents pour un rôle inconnu de la console.
+`service`, `serviceTitle` (`fr`, `en`) et `level` (`read`, `use`, `administer`) : ce que le rôle ouvre ; absents pour un
+rôle inconnu de la console. `installed` : le service est en place ; absent tant qu'aucun agent ne l'a dit, et pour les
+pièces de la plateforme.
 
 `self` : `true` sur le membre qui fait la demande, absent sur les autres.
 
