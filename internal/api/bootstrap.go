@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/audit"
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/clusters"
 )
 
 // bootstrapBodyLimit borne le corps d'une demande de bootstrap : une liste courte de noms de modules.
@@ -15,7 +16,7 @@ const bootstrapBodyLimit = 4 << 10
 // bootstrapState est la réponse de GET /api/clusters/{id}/bootstrap : catalogue, mémoire d'Argo CD
 // dernière demande, dernier retrait et dernière mise en veille de module. L'avancement (phase, modules) vient de la vue du cluster (champ base).
 type bootstrapState struct {
-	Catalog           []audit.Module          `json:"catalog"`
+	Catalog           []clusters.Module       `json:"catalog"`
 	ArgoCDMemoryBytes int64                   `json:"argocdMemoryBytes"`
 	Request           *audit.BootstrapRequest `json:"request"`
 	Removal           *audit.RemovalRequest   `json:"removal"`
@@ -49,16 +50,16 @@ func (h *Handler) handleClusterBootstrap(w http.ResponseWriter, r *http.Request,
 	}
 
 	if r.Method == http.MethodGet {
-		exists, err := h.auditClusterExists(r.Context(), clusterID)
+		view, err := h.auditCluster(r.Context(), clusterID)
 		if err != nil {
 			h.writeClusterError(w, err)
 			return
 		}
-		if !exists {
+		if view == nil {
 			writeError(w, http.StatusNotFound, "not_found")
 			return
 		}
-		state := bootstrapState{Catalog: audit.Catalog(), ArgoCDMemoryBytes: audit.ArgoCDMemoryBytes}
+		state := bootstrapState{Catalog: view.Base.CatalogOrLegacy(), ArgoCDMemoryBytes: audit.ArgoCDMemoryBytes}
 		if req, ok := h.auditSvc.Bootstrap(clusterID); ok {
 			state.Request = &req
 		}

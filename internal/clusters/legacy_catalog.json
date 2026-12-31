@@ -1,0 +1,235 @@
+[
+  {
+    "name": "traefik",
+    "title": {
+      "fr": "Traefik",
+      "en": "Traefik"
+    },
+    "about": {
+      "fr": "Entrée HTTP et HTTPS des services.",
+      "en": "HTTP and HTTPS entry point of the services."
+    },
+    "entry": "http://traefik.traefik.svc",
+    "roles": [
+      {
+        "key": "traefik-admin",
+        "level": "administer"
+      }
+    ],
+    "namespace": "traefik",
+    "memoryBytes": 268435456,
+    "requires": [],
+    "needsDomain": false,
+    "needsIssuer": false
+  },
+  {
+    "name": "cert-manager",
+    "title": {
+      "fr": "cert-manager",
+      "en": "cert-manager"
+    },
+    "about": {
+      "fr": "Certificats TLS délivrés et renouvelés automatiquement.",
+      "en": "TLS certificates issued and renewed automatically."
+    },
+    "namespace": "cert-manager",
+    "memoryBytes": 536870912,
+    "requires": [],
+    "needsDomain": false,
+    "needsIssuer": false
+  },
+  {
+    "name": "cloudnative-pg",
+    "title": {
+      "fr": "CloudNativePG",
+      "en": "CloudNativePG"
+    },
+    "about": {
+      "fr": "Bases PostgreSQL gérées dans le cluster.",
+      "en": "PostgreSQL databases managed in the cluster."
+    },
+    "namespace": "cnpg-system",
+    "memoryBytes": 268435456,
+    "requires": [],
+    "needsDomain": false,
+    "needsIssuer": false
+  },
+  {
+    "name": "kyverno",
+    "title": {
+      "fr": "Kyverno",
+      "en": "Kyverno"
+    },
+    "about": {
+      "fr": "Règles de sécurité appliquées aux déploiements.",
+      "en": "Security rules enforced on deployments."
+    },
+    "namespace": "kyverno",
+    "memoryBytes": 1073741824,
+    "requires": [],
+    "needsDomain": false,
+    "needsIssuer": false
+  },
+  {
+    "name": "harbor",
+    "title": {
+      "fr": "Harbor",
+      "en": "Harbor"
+    },
+    "about": {
+      "fr": "Registre d'images privé.",
+      "en": "Private image registry."
+    },
+    "service": true,
+    "entry": "http://harbor.harbor.svc",
+    "namespace": "harbor",
+    "memoryBytes": 2147483648,
+    "requires": [],
+    "needsDomain": false,
+    "needsIssuer": false
+  },
+  {
+    "name": "zitadel",
+    "title": {
+      "fr": "Zitadel",
+      "en": "Zitadel"
+    },
+    "about": {
+      "fr": "Authentification unique (SSO) des services.",
+      "en": "Single sign-on (SSO) for the services."
+    },
+    "secret": "zitadel/zitadel-admin",
+    "namespace": "zitadel",
+    "memoryBytes": 1610612736,
+    "requires": [
+      "traefik",
+      "cloudnative-pg"
+    ],
+    "needsDomain": true,
+    "needsIssuer": false
+  },
+  {
+    "name": "sso",
+    "title": {
+      "fr": "oauth2-proxy",
+      "en": "oauth2-proxy"
+    },
+    "about": {
+      "fr": "Connexion unique aux services par Zitadel (oauth2-proxy sous auth.\u003cdomaine\u003e).",
+      "en": "Single sign-on to the services through Zitadel (oauth2-proxy under auth.\u003cdomain\u003e)."
+    },
+    "namespace": "sso",
+    "memoryBytes": 134217728,
+    "requires": [
+      "traefik",
+      "cert-manager",
+      "zitadel"
+    ],
+    "needsDomain": true,
+    "needsIssuer": true
+  },
+  {
+    "name": "nexus",
+    "title": {
+      "fr": "Nexus",
+      "en": "Nexus"
+    },
+    "about": {
+      "fr": "Bibliothèques pour vos builds : Maven, npm, PyPI.",
+      "en": "Libraries for your builds: Maven, npm, PyPI."
+    },
+    "service": true,
+    "offered": true,
+    "secret": "nexus/nexus-root",
+    "roles": [
+      {
+        "key": "nexus-read",
+        "level": "read"
+      },
+      {
+        "key": "nexus",
+        "level": "administer"
+      }
+    ],
+    "namespace": "nexus",
+    "memoryBytes": 3221225472,
+    "requires": [
+      "traefik"
+    ],
+    "needsDomain": true,
+    "needsIssuer": false
+  },
+  {
+    "name": "monitoring",
+    "title": {
+      "fr": "Métriques et alertes",
+      "en": "Metrics and alerts"
+    },
+    "about": {
+      "fr": "Tableaux de bord Grafana, et alertes affichées ici.",
+      "en": "Grafana dashboards, and alerts shown here."
+    },
+    "service": true,
+    "offered": true,
+    "secret": "monitoring/grafana-admin",
+    "roles": [
+      {
+        "key": "grafana-user",
+        "level": "use"
+      }
+    ],
+    "namespace": "monitoring",
+    "memoryBytes": 2147483648,
+    "requires": [
+      "traefik"
+    ],
+    "needsDomain": true,
+    "needsIssuer": false
+  },
+  {
+    "name": "gitlab",
+    "title": {
+      "fr": "GitLab",
+      "en": "GitLab"
+    },
+    "about": {
+      "fr": "Dépôts Git et intégration continue.",
+      "en": "Git repositories and continuous integration."
+    },
+    "service": true,
+    "offered": true,
+    "secret": "gitlab/gitlab-root",
+    "roles": [
+      {
+        "key": "gitlab-user",
+        "level": "use"
+      }
+    ],
+    "namespace": "gitlab",
+    "memoryBytes": 5368709120,
+    "requires": [
+      "traefik",
+      "cloudnative-pg"
+    ],
+    "needsDomain": true,
+    "needsIssuer": false
+  },
+  {
+    "name": "devzone-org-operator",
+    "title": {
+      "fr": "devzone-org-operator",
+      "en": "devzone-org-operator"
+    },
+    "about": {
+      "fr": "Chaque organisation Zitadel obtient son namespace, ses quotas et son projet Argo CD.",
+      "en": "Each Zitadel organization gets its own namespace, quotas and Argo CD project."
+    },
+    "namespace": "devzone-system",
+    "memoryBytes": 268435456,
+    "requires": [
+      "zitadel"
+    ],
+    "needsDomain": true,
+    "needsIssuer": false
+  }
+]

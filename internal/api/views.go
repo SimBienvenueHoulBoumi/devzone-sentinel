@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/clusters"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/repair"
 )
 
@@ -23,7 +24,10 @@ func (h *Handler) handleApps(w http.ResponseWriter, r *http.Request) {
 		Reason          string `json:"reason"`
 		Since           string `json:"since"`
 		RepairsLastHour int    `json:"repairsLastHour"`
+		// Part : application, service ou platform.
+		Part clusters.Part `json:"part"`
 	}
+	catalog, _ := h.modules(r.Context())
 	rows := []appRow{}
 	if h.store != nil {
 		for _, s := range h.store.Snapshot() {
@@ -39,6 +43,7 @@ func (h *Handler) handleApps(w http.ResponseWriter, r *http.Request) {
 				Reason:          s.Reason,
 				Since:           s.Since.UTC().Format(time.RFC3339),
 				RepairsLastHour: count,
+				Part:            clusters.PartOf(s.Key.Namespace, catalog, h.deploy.Options.Namespaces),
 			})
 		}
 	}

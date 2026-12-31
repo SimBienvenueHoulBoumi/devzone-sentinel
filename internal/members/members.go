@@ -10,6 +10,8 @@ import (
 	"net/mail"
 	"sort"
 	"strings"
+
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/clusters"
 )
 
 // SuperadminRole : rôle qui ouvre la gestion des membres ; un superadmin ne peut pas se le retirer.
@@ -37,6 +39,9 @@ type Role struct {
 	// Service et Level : service que le rôle ouvre et niveau d'accès ; vides pour un rôle que la console ne connaît pas.
 	Service string `json:"service,omitempty"`
 	Level   Level  `json:"level,omitempty"`
+	// ServiceTitle : nom affiché du service. Installed : il est en place ; absent tant qu'on ne le sait pas.
+	ServiceTitle *clusters.Text `json:"serviceTitle,omitempty"`
+	Installed    *bool          `json:"installed,omitempty"`
 }
 
 // Member : utilisateur qui a un accès (grant) au projet de la plateforme.
@@ -150,10 +155,6 @@ func (s *Service) List(ctx context.Context, actor Actor) (Overview, error) {
 	}
 	if roles == nil {
 		roles = []Role{}
-	}
-	for i := range roles {
-		a := serviceAccess[roles[i].Key]
-		roles[i].Service, roles[i].Level = a.service, a.level
 	}
 	if members == nil {
 		members = []Member{}

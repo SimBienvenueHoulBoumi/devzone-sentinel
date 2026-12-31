@@ -99,8 +99,12 @@ func CheckTarget(namespace, name string, opt Options) []FieldError {
 
 // validateImage vérifie le préfixe du registre et la présence d'un tag explicite différent de « latest ».
 func validateImage(image, registry string, add func(field, msg string)) {
+	if registry == "" {
+		add("image", "no image registry is configured")
+		return
+	}
 	rest, ok := strings.CutPrefix(image, registry)
-	if !ok || registry == "" {
+	if !ok {
 		add("image", "image outside the allowed registry")
 		return
 	}

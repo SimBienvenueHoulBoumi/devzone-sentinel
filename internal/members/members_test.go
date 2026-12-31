@@ -5,6 +5,8 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/clusters"
 )
 
 // fakeDirectory : annuaire en mémoire qui retient les appels d'écriture.
@@ -73,6 +75,7 @@ func TestListTellsWhatEachRoleOpens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	Describe(got.Roles, (*clusters.Base)(nil).CatalogOrLegacy(), nil)
 	want := map[string][2]string{"portal": {"console", "use"}, "superadmin": {"console", "administer"}, "nexus-read": {"nexus", "read"}, "custom": {}}
 	for _, r := range got.Roles {
 		if w := want[r.Key]; r.Service != w[0] || string(r.Level) != w[1] {

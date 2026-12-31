@@ -367,7 +367,11 @@ func (r *Registry) List(ctx context.Context) ([]View, error) {
 			v.KubeVersion = p.info.KubeVersion
 			v.AgentVersion = p.info.AgentVersion
 			v.Profile = p.info.Profile
-			v.Base = p.info.Base
+			if p.info.Base != nil {
+				base := *p.info.Base
+				base.Catalog = base.CatalogOrLegacy()
+				v.Base = &base
+			}
 			if p.info.Nodes != nil {
 				v.Nodes = p.info.Nodes
 			}
