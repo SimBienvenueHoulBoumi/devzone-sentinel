@@ -18,7 +18,7 @@ func (h *Handler) WithAudit(svc *audit.Service) *Handler {
 	return h
 }
 
-// handleClusterAudit routes /api/clusters/{id}/audit (and /bootstrap, /bootstrap/modules/{name}, see bootstrap.go): GET (portal or superadmin) reads the latest report,
+// handleClusterAudit routes /api/clusters/{id}/audit (and /bootstrap, /bootstrap/modules/{name}, /memory, see bootstrap.go): GET (portal or superadmin) reads the latest report,
 // POST (superadmin) asks the connected agent for a fresh inventory.
 func (h *Handler) handleClusterAudit(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/api/clusters/")
@@ -37,6 +37,10 @@ func (h *Handler) handleClusterAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(parts) == 4 && parts[0] != "" && parts[1] == "bootstrap" && parts[2] == "modules" && parts[3] != "" {
 		h.handleBootstrapModule(w, r, parts[0], parts[3])
+		return
+	}
+	if len(parts) == 2 && parts[0] != "" && parts[1] == "memory" {
+		h.handleClusterMemory(w, r, parts[0])
 		return
 	}
 	if len(parts) != 2 || parts[0] == "" || (parts[1] != "audit" && parts[1] != "bootstrap") {
