@@ -908,9 +908,9 @@ Réponse **202** : `{"instructionId": "…", "expiresAt": "…"}`. La réponse d
 
 ### `PUT /api/clusters/{id}/bootstrap/modules/{name}/version`
 
-Demande à l'agent connecté de mettre un service à jour (`{"to": "new"}`) ou de le ramener à sa version précédente (`{"to": "previous"}`). La version vient toujours de l'agent. Il arrête le service, copie ses données, puis change la version ; le retour remet cette copie, et ce qui a été écrit depuis est perdu. Réservé au **superadmin**. Mêmes prérequis que `POST`.
+Demande à l'agent connecté de mettre un service à jour (`{"to": "new"}`) ou de le ramener à sa version précédente (`{"to": "previous"}`). `{"to": "19.6.3"}` demande une version précise, parmi les `choices` du module. La version vient toujours de l'agent, qui la vérifie de nouveau. Il arrête le service, copie ses données, puis change la version ; le retour remet cette copie, et ce qui a été écrit depuis est perdu. Réservé au **superadmin**. Mêmes prérequis que `POST`.
 
-Réponse **202** : `{"instructionId": "…", "expiresAt": "…"}`. Dans `base.modules[]` : `version` (en place), `available` (à installer), `security` (corrige une faille publiée), `previous` (à laquelle revenir), `update` (`step` : `stopping`, `copying`, `applying`, `starting` ou `failed` ; `back`, `from`, `to`, `error`). Champs absents d'un agent plus ancien.
+Réponse **202** : `{"instructionId": "…", "expiresAt": "…"}`. Dans `base.modules[]` : `version` (en place), `available` (la plus récente à installer), `choices` (toutes les versions essayées, installables par-dessus celle en place, 16 au plus), `security` (corrige une faille publiée), `previous` (à laquelle revenir), `update` (`step` : `stopping`, `copying`, `applying`, `starting` ou `failed` ; `back`, `from`, `to`, `error`). Champs absents d'un agent plus ancien.
 
 - Des événements `info` de source `agent` sont publiés à la réponse et à la fin ; un refus ou un échec est en `warning`.
 - Erreurs : 400 `{"error":"invalid_modules"}`, `{"error":"bad_request"}` ; 403 ; 404 ; 405 ; 409 `{"error":"bootstrap_not_allowed"}`, `{"error":"module_not_installed"}`, `{"error":"no_version"}`, `{"error":"module_asleep"}`, `{"error":"module_updating"}`, `{"error":"module_removing"}` ; 503 sans clé, sans agent connecté ou registre indisponible.

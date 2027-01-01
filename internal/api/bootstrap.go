@@ -203,11 +203,11 @@ func (h *Handler) handleModuleVersion(w http.ResponseWriter, r *http.Request, cl
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&body); err != nil || (body.To != audit.ToNew && body.To != audit.ToPrevious) {
+	if err := dec.Decode(&body); err != nil || (body.To != audit.ToNew && body.To != audit.ToPrevious && !clusters.ValidVersion(body.To)) {
 		writeError(w, http.StatusBadRequest, "bad_request")
 		return
 	}
-	ins, err := h.auditSvc.RequestVersion(r.Context(), clusterID, deployAuthor(r), module, body.To == audit.ToPrevious)
+	ins, err := h.auditSvc.RequestVersion(r.Context(), clusterID, deployAuthor(r), module, body.To)
 	if err != nil {
 		h.writeBootstrapError(w, err)
 		return

@@ -43,7 +43,7 @@ func TestModuleVersionEndToEnd(t *testing.T) {
 	}
 
 	heartbeat := strings.Replace(bootstrapHeartbeat(4, true), `"modules":[]`, `"modules":[
-		{"name":"gitlab","version":"19.6.3","available":"19.6.4","security":true,"previous":"19.6.2"},
+		{"name":"gitlab","version":"19.6.1","available":"19.6.4","choices":["19.6.4","19.6.3"],"security":true,"previous":"19.6.2"},
 		{"name":"nexus","asleep":true,"available":"3.99.3"},{"name":"traefik"}]`, 1)
 	if err := conn.Write(ctx, websocket.MessageText, []byte(heartbeat)); err != nil {
 		t.Fatal(err)
@@ -63,7 +63,10 @@ func TestModuleVersionEndToEnd(t *testing.T) {
 		{"nexus", "superadmin", forward, http.StatusConflict, "module_asleep"},
 		{"nexus", "superadmin", back, http.StatusConflict, "no_version"},
 		{"gitlab", "superadmin", `{}`, http.StatusBadRequest, "bad_request"},
-		{"gitlab", "superadmin", `{"to":"18.0.0"}`, http.StatusBadRequest, "bad_request"},
+		{"gitlab", "superadmin", `{"to":"18.0.0"}`, http.StatusConflict, "no_version"},
+		{"nexus", "superadmin", `{"to":"3.99.3"}`, http.StatusConflict, "no_version"},
+		{"gitlab", "superadmin", `{"to":"latest"}`, http.StatusBadRequest, "bad_request"},
+		{"gitlab", "superadmin", `{"to":"19.6.3;to=previous"}`, http.StatusBadRequest, "bad_request"},
 	} {
 		if rec := put(tc.module, tc.role, tc.body); rec.Code != tc.code || !strings.Contains(rec.Body.String(), tc.reason) {
 			t.Errorf("%s as %q with %s: %d %s", tc.module, tc.role, tc.body, rec.Code, rec.Body.String())
@@ -78,6 +81,7 @@ func TestModuleVersionEndToEnd(t *testing.T) {
 		accepted                    bool
 	}{
 		{forward, "module=gitlab;to=new", `"accepted":true`, `"gitlab": move to version 19.6.4 asked by alice`, true},
+		{`{"to":"19.6.3"}`, "module=gitlab;to=19.6.3", `"accepted":true`, `"gitlab": move to version 19.6.3 asked by alice`, true},
 		{back, "module=gitlab;to=previous", `"accepted":true`, `"gitlab": move to version 19.6.2 asked by alice`, true},
 		{forward, "module=gitlab;to=new", `"accepted":false,"error":"no_version"`, "refused by cluster", false},
 	} {

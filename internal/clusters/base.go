@@ -4,6 +4,8 @@ import (
 	"net/url"
 
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/events"
+	"regexp"
+	"slices"
 )
 
 // Bornes de l'état du socle, alignées sur le catalogue de l'agent (devzone-agent #29).
@@ -51,6 +53,8 @@ type ModuleStatus struct {
 	Available string `json:"available,omitempty"`
 	Security  bool   `json:"security,omitempty"`
 	Previous  string `json:"previous,omitempty"`
+	// Choices : versions essayées, installables par-dessus celle en place, de la plus récente à la plus ancienne.
+	Choices []string `json:"choices,omitempty"`
 	// Update : mise à jour en cours, ou en échec.
 	Update *ModuleUpdate `json:"update,omitempty"`
 }
@@ -73,12 +77,21 @@ type ModuleUpdate struct {
 // Moving : la mise à jour avance encore.
 func (u *ModuleUpdate) Moving() bool { return u != nil && u.Step != StepFailed }
 
+// versionRe : version choisie dans la console. Pourquoi strict : elle entre dans des paramètres signés.
+var versionRe = regexp.MustCompile(`^\d{1,6}\.\d{1,6}\.\d{1,6}$`)
+
+// ValidVersion : version de la forme X.Y.Z.
+func ValidVersion(v string) bool { return versionRe.MatchString(v) }
+
 // validUpdate borne les versions et la mise à jour d'un module.
 func validUpdate(m ModuleStatus) bool {
 	for _, v := range []string{m.Version, m.Available, m.Previous} {
 		if len(v) > maxFieldLen {
 			return false
 		}
+	}
+	if len(m.Choices) > maxCatalogList || slices.ContainsFunc(m.Choices, func(v string) bool { return !ValidVersion(v) }) {
+		return false
 	}
 	u := m.Update
 	return u == nil || updateSteps[u.Step] && len(u.From) <= maxFieldLen && len(u.To) <= maxFieldLen && len(u.Error) <= maxModuleMessage
