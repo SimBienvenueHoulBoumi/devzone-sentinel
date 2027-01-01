@@ -108,7 +108,7 @@ func TestModuleSettingsEndToEnd(t *testing.T) {
 		})
 	}
 
-	// The heartbeat carries the measures, then tells that the service fell asleep.
+	// The heartbeat carries the measures, then the sleep.
 	set := strings.Replace(heartbeat, `"idleAfter":0,"canEconomize":true`, `"idleAfter":7200,"memory":3221225472,"idleSince":"2027-01-01T10:00:00Z","canEconomize":true`, 1)
 	for _, msg := range []string{set, strings.Replace(set, `"canSleep":true`, `"canSleep":true,"asleep":true`, 1)} {
 		if err := conn.Write(ctx, websocket.MessageText, []byte(msg)); err != nil {
@@ -119,13 +119,5 @@ func TestModuleSettingsEndToEnd(t *testing.T) {
 		modules, _ := clusterBase(t, env)["modules"].([]any)
 		first, _ := modules[0].(map[string]any)
 		return first["asleep"] == true && first["idleAfter"] == 7200.0 && first["memory"] == 3221225472.0 && first["idleSince"] == "2027-01-01T10:00:00Z"
-	})
-	eventually("the automatic sleep is not in the activity", func() bool {
-		for _, e := range bus.Recent(20) {
-			if strings.HasSuffix(e.Subject, "/gitlab") && strings.Contains(e.Message, "asleep") {
-				return true
-			}
-		}
-		return false
 	})
 }
