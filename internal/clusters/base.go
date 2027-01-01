@@ -45,6 +45,8 @@ type ModuleStatus struct {
 	// Asleep : module en veille, arrêté à la demande d'un administrateur. CanSleep : il peut l'être.
 	Asleep   bool `json:"asleep,omitempty"`
 	CanSleep bool `json:"canSleep,omitempty"`
+	// WakesOnVisit : en veille parce qu'il ne servait pas, une visite le réveille ; sinon, un administrateur le fait.
+	WakesOnVisit bool `json:"wakesOnVisit,omitempty"`
 	// Memory : mémoire utilisée, en octets. IdleSince : aucune activité vue depuis.
 	Memory    int64      `json:"memory,omitempty"`
 	IdleSince *time.Time `json:"idleSince,omitempty"`
