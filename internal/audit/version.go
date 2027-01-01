@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/clusters"
@@ -15,7 +16,7 @@ const (
 	ActionUpdate = "update"
 	// UpdateType is the type of the agent's answer to an update instruction.
 	UpdateType = "update"
-	// ToNew and ToPrevious : seuls choix possibles ; la version elle-même vient de l'agent.
+	// ToNew and ToPrevious : la plus récente, ou celle d'avant ; sinon une version que l'agent propose.
 	ToNew, ToPrevious = "new", "previous"
 )
 
@@ -41,8 +42,9 @@ type VersionRequest struct {
 	nonce       string
 }
 
-// RequestVersion demande à l'agent connecté de mettre un service à jour, ou de revenir à sa version précédente (back).
-func (s *Service) RequestVersion(ctx context.Context, clusterID, actor, name string, back bool) (Instruction, error) {
+// RequestVersion demande à l'agent connecté d'amener un service à la version to : ToNew, ToPrevious, ou l'une de celles
+// qu'il propose. L'agent vérifie à son tour.
+func (s *Service) RequestVersion(ctx context.Context, clusterID, actor, name, to string) (Instruction, error) {
 	if !s.Enabled() {
 		return Instruction{}, ErrUnavailable
 	}
@@ -68,9 +70,15 @@ func (s *Service) RequestVersion(ctx context.Context, clusterID, actor, name str
 	if module == nil {
 		return Instruction{}, ErrModuleNotInstalled
 	}
-	to, version := ToNew, module.Available
-	if back {
-		to, version = ToPrevious, module.Previous
+	back := to == ToPrevious
+	version := ""
+	switch {
+	case back:
+		version = module.Previous
+	case to == ToNew:
+		version = module.Available
+	case slices.Contains(module.Choices, to):
+		version = to
 	}
 	switch {
 	case version == "":
