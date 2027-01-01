@@ -110,7 +110,7 @@ func TestModuleSettingsEndToEnd(t *testing.T) {
 
 	// The heartbeat carries the measures, then the sleep.
 	set := strings.Replace(heartbeat, `"idleAfter":0,"canEconomize":true`, `"idleAfter":7200,"memory":3221225472,"idleSince":"2027-01-01T10:00:00Z","canEconomize":true`, 1)
-	for _, msg := range []string{set, strings.Replace(set, `"canSleep":true`, `"canSleep":true,"asleep":true`, 1)} {
+	for _, msg := range []string{set, strings.Replace(set, `"canSleep":true`, `"canSleep":true,"asleep":true,"wakesOnVisit":true`, 1)} {
 		if err := conn.Write(ctx, websocket.MessageText, []byte(msg)); err != nil {
 			t.Fatal(err)
 		}
@@ -118,6 +118,6 @@ func TestModuleSettingsEndToEnd(t *testing.T) {
 	eventually("settings not in the view", func() bool {
 		modules, _ := clusterBase(t, env)["modules"].([]any)
 		first, _ := modules[0].(map[string]any)
-		return first["asleep"] == true && first["idleAfter"] == 7200.0 && first["memory"] == 3221225472.0 && first["idleSince"] == "2027-01-01T10:00:00Z"
+		return first["asleep"] == true && first["wakesOnVisit"] == true && first["idleAfter"] == 7200.0 && first["memory"] == 3221225472.0 && first["idleSince"] == "2027-01-01T10:00:00Z"
 	})
 }
