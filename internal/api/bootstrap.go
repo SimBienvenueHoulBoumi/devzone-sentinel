@@ -22,6 +22,7 @@ type bootstrapState struct {
 	Removal           *audit.RemovalRequest   `json:"removal"`
 	Standby           *audit.StandbyRequest   `json:"standby"`
 	Version           *audit.VersionRequest   `json:"version"`
+	Settings          *audit.SettingsRequest  `json:"settings"`
 }
 
 // handleClusterBootstrap routes /api/clusters/{id}/bootstrap: GET (portal or superadmin) reads the catalog and
@@ -71,6 +72,9 @@ func (h *Handler) handleClusterBootstrap(w http.ResponseWriter, r *http.Request,
 		}
 		if req, ok := h.auditSvc.Version(clusterID); ok {
 			state.Version = &req
+		}
+		if req, ok := h.auditSvc.Settings(clusterID); ok {
+			state.Settings = &req
 		}
 		writeJSON(w, http.StatusOK, state)
 		return
@@ -178,6 +182,47 @@ func (h *Handler) handleModuleStandby(w http.ResponseWriter, r *http.Request, cl
 	})
 }
 
+// handleModuleSettings routes PUT /api/clusters/{id}/bootstrap/modules/{name}/settings (superadmin): asks the connected
+// agent to change the automatic sleep and the economical mode of the service.
+func (h *Handler) handleModuleSettings(w http.ResponseWriter, r *http.Request, clusterID, module string) {
+	if r.Method != http.MethodPut {
+		w.Header().Set("Allow", "PUT")
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		return
+	}
+	if !h.groups(r)["superadmin"] {
+		writeError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	if h.registry == nil || h.auditSvc == nil || !h.auditSvc.Enabled() {
+		writeError(w, http.StatusServiceUnavailable, "unavailable")
+		return
+	}
+	raw, ok := readLimitedBody(w, r, bootstrapBodyLimit)
+	if !ok {
+		return
+	}
+	var body struct {
+		IdleAfter *int64 `json:"idleAfter"`
+		Economy   *bool  `json:"economy"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil || body.IdleAfter == nil || body.Economy == nil || !clusters.ValidIdle(*body.IdleAfter) {
+		writeError(w, http.StatusBadRequest, "bad_request")
+		return
+	}
+	ins, err := h.auditSvc.RequestSettings(r.Context(), clusterID, deployAuthor(r), module, *body.IdleAfter, *body.Economy)
+	if err != nil {
+		h.writeBootstrapError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{
+		"instructionId": ins.ID,
+		"expiresAt":     ins.ExpiresAt,
+	})
+}
+
 // handleModuleVersion routes PUT /api/clusters/{id}/bootstrap/modules/{name}/version (superadmin): asks the connected
 // agent to move the service to the version it knows, or back to the previous one.
 func (h *Handler) handleModuleVersion(w http.ResponseWriter, r *http.Request, clusterID, module string) {
@@ -233,6 +278,8 @@ func (h *Handler) writeBootstrapError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "module_not_installed")
 	case errors.Is(err, audit.ErrStandbyUnsupported):
 		writeError(w, http.StatusConflict, "standby_unsupported")
+	case errors.Is(err, audit.ErrSettingsUnsupported):
+		writeError(w, http.StatusConflict, "settings_unsupported")
 	case errors.Is(err, audit.ErrNoVersion):
 		writeError(w, http.StatusConflict, "no_version")
 	case errors.Is(err, audit.ErrModuleAsleep):

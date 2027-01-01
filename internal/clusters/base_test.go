@@ -89,3 +89,33 @@ func TestUpdateEventsTellTheEndOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestStandbyEventsTellTheAutomaticSleepOnce(t *testing.T) {
+	st := map[string]bool{}
+	after := func(seconds int64, asleep bool) *Base {
+		return &Base{Modules: []ModuleStatus{{Name: "gitlab", Asleep: asleep, IdleAfter: &seconds}}}
+	}
+	for i, step := range []struct {
+		base *Base
+		want string
+	}{
+		{after(7200, true), ""}, // seen after a restart of the console: already old.
+		{after(7200, true), ""}, {nil, ""}, {after(7200, false), "awake again"}, {after(7200, false), ""}, {after(7200, true), "asleep"},
+		// Without the automatic sleep, somebody asked for it: the request is already in the activity.
+		{after(0, false), ""}, {after(0, true), ""},
+	} {
+		got := standbyEvents("local", st, step.base)
+		if (step.want == "") != (len(got) == 0) || len(got) == 1 && !strings.Contains(got[0].Message, step.want) {
+			t.Errorf("step %d: events = %+v, want %q", i, got, step.want)
+		}
+	}
+}
+
+func TestTheMeasuresOfAServiceAreBounded(t *testing.T) {
+	short := int64(60)
+	for name, m := range map[string]ModuleStatus{"negative memory": {Name: "gitlab", Memory: -1}, "delay": {Name: "gitlab", IdleAfter: &short}} {
+		if validBase(&Base{Modules: []ModuleStatus{m}}) {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}
