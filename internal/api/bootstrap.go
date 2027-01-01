@@ -205,14 +205,61 @@ func (h *Handler) handleModuleSettings(w http.ResponseWriter, r *http.Request, c
 	var body struct {
 		IdleAfter *int64 `json:"idleAfter"`
 		Economy   *bool  `json:"economy"`
+		Automatic bool   `json:"automatic"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&body); err != nil || body.IdleAfter == nil || body.Economy == nil || !clusters.ValidIdle(*body.IdleAfter) {
+	if err := dec.Decode(&body); err != nil || body.Automatic != (body.IdleAfter == nil && body.Economy == nil) ||
+		!body.Automatic && (body.IdleAfter == nil || body.Economy == nil || !clusters.ValidIdle(*body.IdleAfter)) {
 		writeError(w, http.StatusBadRequest, "bad_request")
 		return
 	}
-	ins, err := h.auditSvc.RequestSettings(r.Context(), clusterID, deployAuthor(r), module, *body.IdleAfter, *body.Economy)
+	wanted := audit.ServiceSettings{Automatic: body.Automatic}
+	if !body.Automatic {
+		wanted.IdleAfter, wanted.Economy = *body.IdleAfter, *body.Economy
+	}
+	ins, err := h.auditSvc.RequestSettings(r.Context(), clusterID, deployAuthor(r), module, wanted)
+	if err != nil {
+		h.writeBootstrapError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{
+		"instructionId": ins.ID,
+		"expiresAt":     ins.ExpiresAt,
+	})
+}
+
+// handleClusterMemory routes PUT /api/clusters/{id}/memory (superadmin): asks the connected agent to turn the automatic
+// memory management on or off, or to change its limit.
+func (h *Handler) handleClusterMemory(w http.ResponseWriter, r *http.Request, clusterID string) {
+	if r.Method != http.MethodPut {
+		w.Header().Set("Allow", "PUT")
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		return
+	}
+	if !h.groups(r)["superadmin"] {
+		writeError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	if h.registry == nil || h.auditSvc == nil || !h.auditSvc.Enabled() {
+		writeError(w, http.StatusServiceUnavailable, "unavailable")
+		return
+	}
+	raw, ok := readLimitedBody(w, r, bootstrapBodyLimit)
+	if !ok {
+		return
+	}
+	var body struct {
+		Automatic *bool `json:"automatic"`
+		Limit     int   `json:"limit"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil || body.Automatic == nil || !clusters.ValidLimit(body.Limit) {
+		writeError(w, http.StatusBadRequest, "bad_request")
+		return
+	}
+	ins, err := h.auditSvc.RequestMemoryPolicy(r.Context(), clusterID, deployAuthor(r), audit.MemoryPolicy{Automatic: *body.Automatic, Limit: body.Limit})
 	if err != nil {
 		h.writeBootstrapError(w, err)
 		return

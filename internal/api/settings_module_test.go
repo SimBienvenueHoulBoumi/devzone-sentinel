@@ -61,6 +61,8 @@ func TestModuleSettingsEndToEnd(t *testing.T) {
 		{"monitoring", "superadmin", two, http.StatusConflict, "settings_unsupported"},
 		{"nexus", "superadmin", two, http.StatusConflict, "settings_unsupported"},
 		{"gitlab", "superadmin", `{"idleAfter":7200}`, http.StatusBadRequest, "bad_request"},
+		{"gitlab", "superadmin", `{"automatic":true,"economy":true}`, http.StatusBadRequest, "bad_request"},
+		{"gitlab", "superadmin", `{"automatic":true}`, http.StatusConflict, "settings_unsupported"}, // older agent.
 		{"gitlab", "superadmin", `{"idleAfter":60,"economy":false}`, http.StatusBadRequest, "bad_request"},
 	} {
 		if rec := put(tc.module, tc.role, tc.body); rec.Code != tc.code || !strings.Contains(rec.Body.String(), tc.reason) {
@@ -98,6 +100,59 @@ func TestModuleSettingsEndToEnd(t *testing.T) {
 			req, _ := state["settings"].(map[string]any)
 			return req != nil && req["answered"] == true && req["module"] == "gitlab" && req["accepted"] == tc.accepted
 		})
+		eventually("no event: "+tc.event, func() bool {
+			for _, e := range bus.Recent(20) {
+				if strings.Contains(e.Message, tc.event) {
+					return true
+				}
+			}
+			return false
+		})
+	}
+
+	// The automatic management: unknown to an older agent, then asked for.
+	memory := func(role, body string) *httptest.ResponseRecorder {
+		return doAuditRequest(env, http.MethodPut, "/api/clusters/"+clusterID+"/memory", body, role, "alice")
+	}
+	const off = `{"automatic":false,"limit":80}`
+	if rec := memory("superadmin", off); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "settings_unsupported") {
+		t.Errorf("older agent: %d %s", rec.Code, rec.Body.String())
+	}
+	heartbeat = strings.Replace(heartbeat, `"modules":[`, `"memory":{"automatic":true,"limit":70,"used":800,"total":1000},"modules":[`, 1)
+	if err := conn.Write(ctx, websocket.MessageText, []byte(heartbeat)); err != nil {
+		t.Fatal(err)
+	}
+	eventually("memory not in the view", func() bool {
+		m, _ := clusterBase(t, env)["memory"].(map[string]any)
+		return m["automatic"] == true && m["limit"] == 70.0 && m["used"] == 800.0 && m["total"] == 1000.0
+	})
+	for _, tc := range []struct {
+		role, body string
+		code       int
+	}{{"portal", off, http.StatusForbidden}, {"superadmin", `{"limit":80}`, http.StatusBadRequest}, {"superadmin", `{"automatic":true,"limit":10}`, http.StatusBadRequest}} {
+		if rec := memory(tc.role, tc.body); rec.Code != tc.code {
+			t.Errorf("%s as %q: %d", tc.body, tc.role, rec.Code)
+		}
+	}
+	for _, tc := range []struct {
+		ask           func() *httptest.ResponseRecorder
+		params, event string
+	}{
+		{func() *httptest.ResponseRecorder { return memory("superadmin", off) }, "memory=off;limit=80", "memory: automatic management off, asked by alice"},
+		{func() *httptest.ResponseRecorder { return memory("superadmin", `{"automatic":true,"limit":60}`) }, "memory=on;limit=60", "automatic management, limit 60%, asked by alice"},
+		{func() *httptest.ResponseRecorder { return put("gitlab", "superadmin", `{"automatic":true}`) }, "module=gitlab;idle=auto;economy=auto", "follows the automatic management, asked by alice"},
+	} {
+		if rec := tc.ask(); rec.Code != http.StatusAccepted {
+			t.Fatalf("%s: %d %s", tc.params, rec.Code, rec.Body.String())
+		}
+		_, data, err := conn.Read(ctx)
+		var ins audit.Instruction
+		if err != nil || json.Unmarshal(data, &ins) != nil || ins.Params != tc.params {
+			t.Fatalf("instruction = %+v, %v, want %s", ins, err, tc.params)
+		}
+		if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"settings","nonce":"`+ins.Nonce+`","accepted":true}`)); err != nil {
+			t.Fatal(err)
+		}
 		eventually("no event: "+tc.event, func() bool {
 			for _, e := range bus.Recent(20) {
 				if strings.Contains(e.Message, tc.event) {
