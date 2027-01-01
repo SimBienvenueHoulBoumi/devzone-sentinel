@@ -29,6 +29,8 @@ type Base struct {
 	Modules []ModuleStatus `json:"modules"`
 	// Catalog : description de chaque module ; celle des agents plus anciens est complétée à la lecture (List).
 	Catalog []Module `json:"catalog,omitempty"`
+	// Domain : domaine des services en place, que plus aucune installation ne change ; vide pour un agent plus ancien.
+	Domain string `json:"domain,omitempty"`
 }
 
 // ModuleStatus : synchronisation et santé de l'Application Argo CD d'un module.
@@ -126,7 +128,7 @@ func validBase(b *Base) bool {
 	if b == nil {
 		return true
 	}
-	if !validPhases[b.Phase] || len(b.Error) > maxBaseError || len(b.Modules) > maxBaseModules || !validCatalog(b.Catalog) {
+	if !validPhases[b.Phase] || len(b.Error) > maxBaseError || len(b.Domain) > maxFieldLen || len(b.Modules) > maxBaseModules || !validCatalog(b.Catalog) {
 		return false
 	}
 	for _, m := range b.Modules {

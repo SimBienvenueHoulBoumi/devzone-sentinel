@@ -474,7 +474,7 @@ Indique si l'installation a au moins un cluster connecté, et si son socle est i
 {"clusterConnected": true, "baseReady": false}
 ```
 
-`baseReady` est vrai quand un cluster connecté rapporte son socle installé (phase `done`, ou modules rapportés sans phase après un redémarrage de l'agent) et chaque module sain (`Healthy`, synchronisé `Synced` ou `External`), et toujours vrai en lancement local. La console reste sur l'onboarding tant qu'il est faux : tout est configuré avant l'accès au tableau de bord.
+`baseReady` est vrai quand un cluster connecté rapporte son socle installé (phase `done`, ou modules rapportés sans phase après un redémarrage de l'agent) et chaque module sain (`Healthy`, synchronisé `Synced` ou `External`), et toujours vrai en lancement local. Une plateforme installée le reste : les deux champs sont alors vrais pour de bon, même si un service redémarre ou si l'agent se tait, et la panne se voit dans la console. La console reste sur l'onboarding tant qu'il est faux : tout est configuré avant l'accès au tableau de bord.
 
 Vrai dès qu'au moins un cluster est « connecté » au sens de `GET /api/clusters`. Les états (connexions, derniers messages de vie) sont en mémoire : ils repartent de zéro au redémarrage de sentinel, les agents se reconnectent.
 
@@ -848,7 +848,7 @@ Réponse **202** : `{"instructionId": "…", "expiresAt": "…"}`, comme pour l'
 - `domain` (facultatif, exigé par un module `needsDomain`) : nom DNS en minuscules, deux étiquettes au moins ; les modules publient `<module>.<domain>`. `issuer` (facultatif, exigé par un module `needsIssuer` comme `sso`) : seule valeur `selfsigned` (ClusterIssuer autosigné, exige cert-manager). Les deux passent dans les paramètres signés (`modules=…;domain=…;issuer=…`) ; aucun secret n'est envoyé : l'agent les génère dans le cluster.
 - La mémoire demandée (Argo CD et modules) doit tenir dans `profile.allocatable.memoryBytes`.
 - Un événement `cluster` (source `console`) est publié à l'envoi, puis un événement de source `agent` à la réponse : démarrage (`info`) ou refus (`warning`).
-- Erreurs : 400 `{"error":"bad_request"}` (corps illisible ou champ inconnu) ; 400 `{"error":"invalid_modules"}` (liste vide, module hors catalogue ou dépendance absente) ; 400 `{"error":"invalid_domain"}` (domaine manquant ou invalide, émetteur inconnu) ; 403 ; 404 ; 405 ; 409 `{"error":"profile_unknown"}` (profil pas encore reçu), `{"error":"bootstrap_not_allowed"}` (pas d'opt-in sur le cluster), `{"error":"insufficient_memory"}` ; 413 au-delà de 4 Kio ; 503 sans clé, sans agent connecté ou registre indisponible.
+- Erreurs : 400 `{"error":"bad_request"}` (corps illisible ou champ inconnu) ; 400 `{"error":"invalid_modules"}` (liste vide, module hors catalogue ou dépendance absente) ; 400 `{"error":"invalid_domain"}` (domaine manquant ou invalide, émetteur inconnu) ; 403 ; 404 ; 405 ; 409 `{"error":"profile_unknown"}` (profil pas encore reçu), `{"error":"bootstrap_not_allowed"}` (pas d'opt-in sur le cluster), `{"error":"domain_locked"}` (les services en place ont un autre domaine, `base.domain`), `{"error":"insufficient_memory"}` ; 413 au-delà de 4 Kio ; 503 sans clé, sans agent connecté ou registre indisponible.
 
 ### `GET /api/clusters/{id}/bootstrap`
 

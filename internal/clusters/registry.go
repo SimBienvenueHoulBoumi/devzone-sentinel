@@ -83,6 +83,8 @@ type View struct {
 	Base *Base `json:"base"`
 	// AgentVersion : version rapportée par l'agent (#220), vide tant qu'il ne s'est pas connecté.
 	AgentVersion string `json:"agentVersion,omitempty"`
+	// Installed : voir Cluster.
+	Installed bool `json:"-"`
 }
 
 // presence est l'état d'un agent gardé en mémoire : il ne survit pas au redémarrage, les agents se reconnectent.
@@ -369,7 +371,7 @@ func (r *Registry) List(ctx context.Context) ([]View, error) {
 	now := r.now()
 	out := make([]View, 0, len(st.Clusters))
 	for _, c := range st.Clusters {
-		v := View{ID: c.ID, Name: c.Name, Environment: c.Environment, Status: StatusPending, Nodes: []NodeStatus{}}
+		v := View{ID: c.ID, Installed: c.Installed, Name: c.Name, Environment: c.Environment, Status: StatusPending, Nodes: []NodeStatus{}}
 		if p := r.presence[c.ID]; p != nil {
 			v.Status = statusAt(p, now)
 			v.KubeVersion = p.info.KubeVersion
@@ -393,29 +395,53 @@ func (r *Registry) List(ctx context.Context) ([]View, error) {
 	return out, nil
 }
 
-// BaseReady indique si un cluster connecté a son socle installé et utilisable : phase done (ou modules rapportés
-// sans phase, après un redémarrage de l'agent) et chaque module sain.
+// BaseReady indique si la plateforme est installée : le socle d'un cluster connecté est utilisable (phase done, ou
+// modules rapportés sans phase après un redémarrage de l'agent, et chaque module sain), ou l'a déjà été.
+// Pourquoi le retenir : un service qui redémarre, ou en panne, doit se voir dans la console, pas ramener à l'installation.
 func (r *Registry) BaseReady(ctx context.Context) (bool, error) {
 	views, err := r.List(ctx)
 	if err != nil {
 		return false, err
 	}
 	for _, v := range views {
+		if v.Installed {
+			return true, nil
+		}
+	}
+	for _, v := range views {
 		if v.Status == StatusConnected && baseOperational(v.Base) {
+			if err := r.markInstalled(ctx, v.ID); err != nil {
+				r.log.Warn("installation not recorded, retried at the next reading", "cluster", v.Name, "err", err)
+			}
 			return true, nil
 		}
 	}
 	return false, nil
 }
 
-// Connected indique si au moins un cluster enregistré est connecté. Sert à /api/setup.
+// markInstalled retient que le socle du cluster a été sain.
+func (r *Registry) markInstalled(ctx context.Context, id string) error {
+	cm, st, err := r.store.load(ctx)
+	if err != nil {
+		return err
+	}
+	for i := range st.Clusters {
+		if st.Clusters[i].ID == id {
+			st.Clusters[i].Installed = true
+			return r.store.save(ctx, cm, st, r.now())
+		}
+	}
+	return nil
+}
+
+// Connected indique si au moins un cluster enregistré est connecté, ou l'a été avec un socle sain. Sert à /api/setup.
 func (r *Registry) Connected(ctx context.Context) (bool, error) {
 	views, err := r.List(ctx)
 	if err != nil {
 		return false, err
 	}
 	for _, v := range views {
-		if v.Status == StatusConnected {
+		if v.Status == StatusConnected || v.Installed {
 			return true, nil
 		}
 	}

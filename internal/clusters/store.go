@@ -42,6 +42,8 @@ type Cluster struct {
 	Environment string    `json:"environment"`
 	TokenHash   string    `json:"tokenHash"`
 	CreatedAt   time.Time `json:"createdAt"`
+	// Installed : son socle a été sain au moins une fois. La console reste alors ouverte, même en panne.
+	Installed bool `json:"installed,omitempty"`
 }
 
 // Registration est un enregistrement en attente. Il n'est valable qu'une fois, jusqu'à ExpiresAt.
