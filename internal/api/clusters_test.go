@@ -434,8 +434,9 @@ func TestSetupBaseReadyOnceTheBaseIsInstalled(t *testing.T) {
 		{&clusters.Base{Allowed: true, Phase: "done", Modules: []clusters.ModuleStatus{{Name: "nexus", Sync: "Synced", Health: "Progressing"}}}, false},
 		{&clusters.Base{Allowed: true, Phase: "done", Modules: []clusters.ModuleStatus{
 			{Name: "nexus", Sync: "Synced", Health: "Healthy"}, {Name: "traefik", Sync: "External", Health: "Healthy"}}}, true},
-		{&clusters.Base{Allowed: true, Modules: []clusters.ModuleStatus{{Name: "nexus", Sync: "Synced", Health: "Healthy"}}}, true},
-		{&clusters.Base{Allowed: true, Phase: "failed", Modules: []clusters.ModuleStatus{{Name: "nexus", Sync: "Synced", Health: "Healthy"}}}, false},
+		// Once installed, a service that restarts or fails shows in the console.
+		{&clusters.Base{Allowed: true, Phase: "done", Modules: []clusters.ModuleStatus{{Name: "nexus", Sync: "Synced", Health: "Progressing"}}}, true},
+		{&clusters.Base{Allowed: true, Phase: "failed", Modules: []clusters.ModuleStatus{{Name: "nexus", Sync: "Synced", Health: "Healthy"}}}, true},
 	}
 	for i, s := range steps {
 		if err := env.reg.Heartbeat(cl, clusters.AgentInfo{Base: s.base}); err != nil {
@@ -444,6 +445,13 @@ func TestSetupBaseReadyOnceTheBaseIsInstalled(t *testing.T) {
 		if got := ready(); got != s.want {
 			t.Errorf("step %d: baseReady %v, want %v", i, got, s.want)
 		}
+	}
+	// Another console, started again, and an agent that has not called back yet.
+	again := clusters.NewRegistry(clusters.NewStore(env.kube, "devzone", "", nil), nil, nil, nil)
+	connected, err1 := again.Connected(context.Background())
+	installed, err2 := again.BaseReady(context.Background())
+	if !connected || !installed || err1 != nil || err2 != nil {
+		t.Errorf("after a restart: connected %v, ready %v (%v, %v)", connected, installed, err1, err2)
 	}
 }
 

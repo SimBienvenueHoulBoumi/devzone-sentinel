@@ -270,6 +270,8 @@ func (h *Handler) writeBootstrapError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "invalid_modules")
 	case errors.Is(err, audit.ErrInvalidDomain):
 		writeError(w, http.StatusBadRequest, "invalid_domain")
+	case errors.Is(err, audit.ErrDomainLocked):
+		writeError(w, http.StatusConflict, "domain_locked")
 	case errors.Is(err, audit.ErrNoProfile):
 		writeError(w, http.StatusConflict, "profile_unknown")
 	case errors.Is(err, audit.ErrBootstrapForbidden):

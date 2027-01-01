@@ -105,6 +105,11 @@ func TestClusterBootstrapEndToEnd(t *testing.T) {
 	if rec := post(`{"modules":["traefik","cert-manager","cloudnative-pg","kyverno","harbor"]}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "insufficient_memory") {
 		t.Errorf("over budget: %d %s", rec.Code, rec.Body.String())
 	}
+	// A platform in place keeps its domain.
+	beat(strings.Replace(bootstrapHeartbeat(4, true), `"modules":[]`, `"domain":"example.org","modules":[]`, 1), func() bool { return clusterBase(t, env)["domain"] == "example.org" })
+	if rec := post(`{"modules":["traefik"],"domain":"other.org"}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "domain_locked") {
+		t.Errorf("another domain: %d %s", rec.Code, rec.Body.String())
+	}
 	if rec := doAuditRequest(env, http.MethodPost, path, `{"modules":["traefik"]}`, "portal", "bob"); rec.Code != http.StatusForbidden {
 		t.Errorf("portal POST: %d", rec.Code)
 	}
