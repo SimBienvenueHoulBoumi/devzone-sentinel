@@ -22,7 +22,9 @@ var (
 	ErrBootstrapForbidden = errors.New("bootstrap not allowed on this cluster")
 	ErrInsufficientMemory = errors.New("not enough allocatable memory")
 	ErrMissingDependency  = errors.New("a chosen module requires another module")
-	ErrInvalidDomain      = errors.New("domain missing or invalid, or issuer unknown")
+	// ErrDomainLocked : les services en place ont un autre domaine ; ils changeraient tous d'adresse.
+	ErrDomainLocked  = errors.New("the installed services have another domain")
+	ErrInvalidDomain = errors.New("domain missing or invalid, or issuer unknown")
 )
 
 // IssuerSelfSigned : seul émetteur de certificats que l'agent sait créer (ClusterIssuer autosigné).
@@ -162,6 +164,9 @@ func (s *Service) RequestBootstrap(ctx context.Context, clusterID, actor string,
 	if view.Base == nil || !view.Base.Allowed {
 		return Instruction{}, ErrBootstrapForbidden
 	}
+	if input.Domain != "" && view.Base.Domain != "" && input.Domain != view.Base.Domain {
+		return Instruction{}, ErrDomainLocked
+	}
 	if needed > view.Profile.Allocatable.MemoryBytes {
 		return Instruction{}, ErrInsufficientMemory
 	}
@@ -251,7 +256,7 @@ func validAgentRefusal(accepted bool, reason string) bool {
 		return reason == ""
 	}
 	switch reason {
-	case "not_allowed", "invalid_modules", "busy", "invalid_version", "failed", "unsupported", "invalid_target", "protected", "not_installed", "asleep", "no_version":
+	case "not_allowed", "invalid_modules", "busy", "invalid_version", "failed", "unsupported", "invalid_target", "protected", "not_installed", "asleep", "no_version", "domain_locked":
 		return true
 	}
 	return false
