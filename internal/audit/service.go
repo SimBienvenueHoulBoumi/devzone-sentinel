@@ -85,6 +85,8 @@ type Service struct {
 	standbys map[string]StandbyRequest
 	// moves holds the latest version change asked for on each cluster and the agent's answer.
 	moves map[string]VersionRequest
+	// tunings holds the latest service settings asked for on each cluster and the agent's answer.
+	tunings map[string]SettingsRequest
 	// repairs holds, by nonce, the channel that receives the agent's answer to a repair.
 	repairs map[string]chan agentAnswer
 }
@@ -111,6 +113,7 @@ func NewService(reg *clusters.Registry, signer *Signer, bus events.Publisher, lo
 		removals:   map[string]RemovalRequest{},
 		standbys:   map[string]StandbyRequest{},
 		moves:      map[string]VersionRequest{},
+		tunings:    map[string]SettingsRequest{},
 		repairs:    map[string]chan agentAnswer{},
 	}
 }

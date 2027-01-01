@@ -98,6 +98,8 @@ type presence struct {
 	attention map[string]bool
 	// updates : dernière mise à jour vue pour chaque service.
 	updates map[string]ModuleUpdate
+	// asleep : services vus en veille au dernier message de vie.
+	asleep map[string]bool
 }
 
 // Registry tient le registre des clusters : enregistrements en attente, échange des jetons, présence des agents.
@@ -313,6 +315,12 @@ func (r *Registry) Heartbeat(cluster Cluster, info AgentInfo) error {
 			p.updates = map[string]ModuleUpdate{}
 		}
 		for _, ev := range updateEvents(cluster.Name, p.updates, info.Base) {
+			r.bus.Publish(ev)
+		}
+		if p.asleep == nil {
+			p.asleep = map[string]bool{}
+		}
+		for _, ev := range standbyEvents(cluster.Name, p.asleep, info.Base) {
 			r.bus.Publish(ev)
 		}
 	}

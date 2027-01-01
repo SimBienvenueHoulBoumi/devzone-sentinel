@@ -2,10 +2,11 @@ package clusters
 
 import (
 	"net/url"
-
-	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/events"
 	"regexp"
 	"slices"
+	"time"
+
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/events"
 )
 
 // Bornes de l'état du socle, alignées sur le catalogue de l'agent (devzone-agent #29).
@@ -42,6 +43,14 @@ type ModuleStatus struct {
 	// Asleep : module en veille, arrêté à la demande d'un administrateur. CanSleep : il peut l'être.
 	Asleep   bool `json:"asleep,omitempty"`
 	CanSleep bool `json:"canSleep,omitempty"`
+	// Memory : mémoire utilisée, en octets. IdleSince : aucune activité vue depuis.
+	Memory    int64      `json:"memory,omitempty"`
+	IdleSince *time.Time `json:"idleSince,omitempty"`
+	// IdleAfter : délai sans activité avant la veille, en secondes ; zéro, jamais ; absent, l'agent ne sait pas le faire.
+	IdleAfter *int64 `json:"idleAfter,omitempty"`
+	// Economy : mode économe choisi ; CanEconomize : le service en a un.
+	Economy      bool `json:"economy,omitempty"`
+	CanEconomize bool `json:"canEconomize,omitempty"`
 	// Removing : module en cours de retrait, ou dont les données s'effacent. Erasable : ses données peuvent être effacées.
 	Removing bool `json:"removing,omitempty"`
 	Erasable bool `json:"erasable,omitempty"`
@@ -122,11 +131,37 @@ func validBase(b *Base) bool {
 	}
 	for _, m := range b.Modules {
 		if m.Name == "" || len(m.Name) > maxProfileName || len(m.Sync) > maxFieldLen || len(m.Health) > maxFieldLen ||
-			len(m.Message) > maxModuleMessage || !validModuleURL(m.URL) || !validUpdate(m) {
+			len(m.Message) > maxModuleMessage || !validModuleURL(m.URL) || !validUpdate(m) ||
+			m.Memory < 0 || (m.IdleAfter != nil && !ValidIdle(*m.IdleAfter)) {
 			return false
 		}
 	}
 	return true
+}
+
+// ValidIdle : délai avant la veille que l'agent accepte, en secondes ; zéro, jamais.
+func ValidIdle(seconds int64) bool { return seconds == 0 || (seconds >= 15*60 && seconds <= 7*24*3600) }
+
+// standbyEvents dit quand un service en veille automatique s'endort ou se réveille. st retient la dernière vue.
+func standbyEvents(cluster string, st map[string]bool, b *Base) []events.Event {
+	if b == nil {
+		return nil
+	}
+	var out []events.Event
+	for _, m := range b.Modules {
+		last, seen := st[m.Name]
+		st[m.Name] = m.Asleep
+		if !seen || last == m.Asleep || m.IdleAfter == nil || *m.IdleAfter == 0 {
+			continue
+		}
+		message := "awake again"
+		if m.Asleep {
+			message = "asleep: its memory is free"
+		}
+		out = append(out, events.Event{Source: events.SourceAgent, Kind: events.KindInfo, Severity: events.SeverityInfo,
+			Subject: cluster + "/" + m.Name, Message: message})
+	}
+	return out
 }
 
 // serviceEvents ouvre une alerte pour chaque service que l'agent ne peut pas remettre en état seul, et la ferme quand
