@@ -31,7 +31,21 @@ type Base struct {
 	Catalog []Module `json:"catalog,omitempty"`
 	// Domain : domaine des services en place, que plus aucune installation ne change ; vide pour un agent plus ancien.
 	Domain string `json:"domain,omitempty"`
+	// Memory : mémoire du cluster et gestion automatique ; absente, l'agent ne sait pas la gérer.
+	Memory *Memory `json:"memory,omitempty"`
 }
+
+// Memory : mémoire utilisée et allouable du cluster, en octets (absentes sans mesure), et gestion automatique : au-delà de
+// Limit, en pour cent, l'agent endort plus tôt les services inutiles.
+type Memory struct {
+	Automatic bool  `json:"automatic"`
+	Limit     int   `json:"limit"`
+	Used      int64 `json:"used,omitempty"`
+	Total     int64 `json:"total,omitempty"`
+}
+
+// ValidLimit : limite de mémoire que l'agent accepte, en pour cent.
+func ValidLimit(percent int) bool { return percent >= 50 && percent <= 95 }
 
 // ModuleStatus : synchronisation et santé de l'Application Argo CD d'un module.
 type ModuleStatus struct {
@@ -52,6 +66,8 @@ type ModuleStatus struct {
 	IdleSince *time.Time `json:"idleSince,omitempty"`
 	// IdleAfter : délai sans activité avant la veille, en secondes ; zéro, jamais ; absent, l'agent ne sait pas le faire.
 	IdleAfter *int64 `json:"idleAfter,omitempty"`
+	// Automatic : personne n'a réglé ce service, il suit la gestion automatique (Base.Memory).
+	Automatic bool `json:"automatic,omitempty"`
 	// Economy : mode économe choisi ; CanEconomize : le service en a un.
 	Economy      bool `json:"economy,omitempty"`
 	CanEconomize bool `json:"canEconomize,omitempty"`
@@ -131,6 +147,9 @@ func validBase(b *Base) bool {
 		return true
 	}
 	if !validPhases[b.Phase] || len(b.Error) > maxBaseError || len(b.Domain) > maxFieldLen || len(b.Modules) > maxBaseModules || !validCatalog(b.Catalog) {
+		return false
+	}
+	if m := b.Memory; m != nil && (!ValidLimit(m.Limit) || m.Used < 0 || m.Total < 0) {
 		return false
 	}
 	for _, m := range b.Modules {

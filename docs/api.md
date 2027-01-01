@@ -894,7 +894,7 @@ Catalogue du socle, envoyé par l'agent dans ses battements (`base.catalog`), et
 ```
 
 - `version` : dernier changement de version demandé (`module`, `to`, `version`, `actor`, `requestedAt`, `answered`, `accepted`, `error`), `null` sans demande.
-- `settings` : dernier réglage de service demandé (`module`, `idleAfter`, `economy`, `actor`, `requestedAt`, `answered`, `accepted`, `error`), `null` sans demande.
+- `settings` : dernier réglage demandé (`module`, `idleAfter`, `economy`, `automatic`, ou `memory` pour la gestion automatique ; `actor`, `requestedAt`, `answered`, `accepted`, `error`), `null` sans demande.
 - `standby` (dernière mise en veille ou dernier réveil) vaut `null` sans demande.
 - `request` vaut `null` sans demande ; `removal` (dernier retrait de module) vaut `null` sans retrait ; `answered` reste faux tant que l'agent n'a pas répondu, `error` porte son refus. En mémoire, comme les rapports d'audit.
 - Erreurs : 403 ; 404 si le cluster est inconnu ; 405 ; 503 sans clé ou registre indisponible.
@@ -928,12 +928,21 @@ Réponse **202** : `{"instructionId": "…", "expiresAt": "…"}`. La réponse d
 
 ### `PUT /api/clusters/{id}/bootstrap/modules/{name}/settings`
 
-Demande à l'agent connecté de changer la veille automatique et le mode économe d'un service : `{"idleAfter": 7200, "economy": true}`. `idleAfter` : secondes sans activité avant la veille, `0` (jamais) ou de 900 à 604800. Le mode économe lance moins de processus et redémarre le service. Réservé au **superadmin**. Mêmes prérequis que `POST`.
+Demande à l'agent connecté de changer la veille automatique et le mode économe d'un service : `{"idleAfter": 7200, "economy": true}`. `idleAfter` : secondes sans activité avant la veille, `0` (jamais) ou de 900 à 604800. `{"automatic": true}`, seul, rend le service à la gestion automatique de la mémoire. Le mode économe lance moins de processus et redémarre le service. Réservé au **superadmin**. Mêmes prérequis que `POST`.
 
-Réponse **202** : `{"instructionId": "…", "expiresAt": "…"}`. Dans `base.modules[]` : `memory` (octets utilisés), `idleSince` (aucune activité vue depuis), `idleAfter`, `economy`, `canEconomize`. Champs absents d'un agent plus ancien.
+Réponse **202** : `{"instructionId": "…", "expiresAt": "…"}`. Dans `base.modules[]` : `memory` (octets utilisés), `idleSince` (aucune activité vue depuis), `idleAfter`, `economy`, `canEconomize`, `automatic` (suit la gestion automatique). Champs absents d'un agent plus ancien.
 
 - Un événement `info` de source `agent` est publié à la réponse (`warning` pour un refus), et à chaque veille ou réveil d'un service en veille automatique.
 - Erreurs : 400 `{"error":"invalid_modules"}`, `{"error":"bad_request"}` ; 403 ; 404 ; 405 ; 409 `{"error":"bootstrap_not_allowed"}`, `{"error":"module_not_installed"}`, `{"error":"settings_unsupported"}` (réglage que le service n'a pas, ou agent trop ancien) ; 503 sans clé, sans agent connecté ou registre indisponible.
+
+### `PUT /api/clusters/{id}/memory`
+
+Demande à l'agent connecté d'activer ou d'arrêter la gestion automatique de la mémoire, et d'en fixer la limite : `{"automatic": true, "limit": 70}`. `limit` : part de la mémoire du cluster, de 50 à 95 %, au-delà de laquelle les services inutiles s'endorment plus tôt. Un service réglé à part garde son réglage. Réservé au **superadmin**.
+
+Réponse **202** : `{"instructionId": "…", "expiresAt": "…"}`, réponse de l'agent dans `settings`. L'état est dans `base.memory` : `automatic`, `limit`, `used` et `total` (octets, absents sans mesure) ; absent d'un agent plus ancien.
+
+- Un événement de source `agent` est publié à la réponse (`info`, ou `warning` pour un refus).
+- Erreurs : 400 `{"error":"bad_request"}` ; 403 ; 404 ; 405 ; 409 `{"error":"bootstrap_not_allowed"}`, `{"error":"settings_unsupported"}` (agent trop ancien) ; 503 sans clé, sans agent connecté ou registre indisponible.
 
 ### `GET /api/members`
 

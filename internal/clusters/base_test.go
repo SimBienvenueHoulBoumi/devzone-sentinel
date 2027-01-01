@@ -111,6 +111,17 @@ func TestStandbyEventsTellTheAutomaticSleepOnce(t *testing.T) {
 	}
 }
 
+func TestTheMemoryOfTheClusterIsBounded(t *testing.T) {
+	for _, m := range []Memory{{Limit: 0}, {Limit: 100}, {Limit: 70, Used: -1}, {Limit: 70, Total: -1}} {
+		if validBase(&Base{Memory: &m}) {
+			t.Errorf("%+v accepted", m)
+		}
+	}
+	if !validBase(&Base{Memory: &Memory{Automatic: true, Limit: 70}}) {
+		t.Error("a memory not measured yet is refused")
+	}
+}
+
 func TestTheMeasuresOfAServiceAreBounded(t *testing.T) {
 	short := int64(60)
 	for name, m := range map[string]ModuleStatus{"negative memory": {Name: "gitlab", Memory: -1}, "delay": {Name: "gitlab", IdleAfter: &short}} {
