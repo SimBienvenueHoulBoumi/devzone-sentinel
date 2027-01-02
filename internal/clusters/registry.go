@@ -59,6 +59,8 @@ type AgentInfo struct {
 	// RepairKinds : réparations que l'agent sait faire et que le propriétaire accepte (#233) ; Repairs : leurs issues.
 	RepairKinds []string
 	Repairs     []RepairResult
+	// Supervision : l'agent sait rapporter l'état de son cluster (#291).
+	Supervision bool
 }
 
 // Created est le résultat de la création d'un enregistrement. Token n'est renvoyé qu'ici, une seule fois.
@@ -87,6 +89,8 @@ type View struct {
 	Current bool `json:"current,omitempty"`
 	// Installed : voir Cluster.
 	Installed bool `json:"-"`
+	// Supervision : voir AgentInfo.
+	Supervision bool `json:"-"`
 }
 
 // presence est l'état d'un agent gardé en mémoire : il ne survit pas au redémarrage, les agents se reconnectent.
@@ -388,6 +392,7 @@ func (r *Registry) List(ctx context.Context) ([]View, error) {
 			v.KubeVersion = p.info.KubeVersion
 			v.AgentVersion = p.info.AgentVersion
 			v.Profile = p.info.Profile
+			v.Supervision = p.info.Supervision
 			if p.info.Base != nil {
 				base := *p.info.Base
 				base.Catalog = base.CatalogOrLegacy()

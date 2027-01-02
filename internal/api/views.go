@@ -15,6 +15,10 @@ func (h *Handler) handleApps(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "forbidden")
 		return
 	}
+	sc, ok := h.scopeOf(w, r, false)
+	if !ok {
+		return
+	}
 	now := h.Now()
 	type appRow struct {
 		Namespace       string `json:"namespace"`
@@ -29,10 +33,10 @@ func (h *Handler) handleApps(w http.ResponseWriter, r *http.Request) {
 	}
 	catalog, _ := h.modules(r.Context())
 	rows := []appRow{}
-	if h.store != nil {
-		for _, s := range h.store.Snapshot() {
+	if sc.store != nil {
+		for _, s := range sc.store.Snapshot() {
 			count := 0
-			if h.history != nil {
+			if h.history != nil && !sc.remote {
 				count = h.history.CountSince(s.Key, now.Add(-time.Hour))
 			}
 			rows = append(rows, appRow{
@@ -56,6 +60,10 @@ func (h *Handler) handleHistory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "forbidden")
 		return
 	}
+	sc, ok := h.scopeOf(w, r, true)
+	if !ok {
+		return
+	}
 	limit := 100
 	if v := r.URL.Query().Get("limit"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
@@ -66,7 +74,7 @@ func (h *Handler) handleHistory(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var entries []repair.Entry
-	if h.history != nil {
+	if h.history != nil && !sc.remote {
 		entries = h.history.Entries()
 	}
 	if len(entries) > limit {
