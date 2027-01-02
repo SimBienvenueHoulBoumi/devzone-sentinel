@@ -338,6 +338,7 @@ Réponse :
     "name": "lab-1",
     "environment": "dev",
     "status": "connected",
+    "current": true,
     "lastSeen": "2026-12-17T10:00:30Z",
     "kubeVersion": "v1.31.0",
     "agentVersion": "v0.30.0",
@@ -362,6 +363,7 @@ Réponse :
 ```
 
 - Entrée d'un cluster enregistré : `status` vaut `pending` (aucun message de vie reçu), `connected` (un message de vie a moins de 45 s) ou `unreachable` (sinon) ; `lastSeen` est `null` tant qu'aucun message de vie n'a été reçu.
+- `current` : vrai pour le cluster qui héberge la console (`LOCAL_CLUSTER_NAME`) ; absent des autres, et de tous si ce nom n'est pas réglé. Les liens, les applications, les mesures et les événements de l'API ne viennent que de lui.
 - `profile` : profil détecté par l'agent dès sa connexion (distribution, architectures, ressources allouables cumulées, classes de stockage et d'ingress, outils du socle déjà présents) ; `null` tant qu'il n'a pas été reçu. Un message de vie sans profil garde le dernier connu.
 - `base` : état du socle rapporté à chaque message de vie ; `null` pour un agent qui ne le rapporte pas. `allowed` dit si le propriétaire du cluster a autorisé le bootstrap (`devzonectl agent install --allow-bootstrap`) ; `phase` vaut `installing`, `applying`, `done` ou `failed` (avec `error`), absente avant toute installation ; `modules` donne la synchronisation et la santé de l'Application Argo CD de chaque module, et `url`, son adresse publique en https (tirée de son Ingress par Argo CD), absente pour un module sans Ingress ; une adresse qui n'est pas en https, contient des identifiants ou dépasse 2048 caractères fait refuser le message de vie. `canSleep` dit que le module peut être mis en veille, `asleep` qu'il l'est, `wakesOnVisit` qu'une visite le réveille (veille automatique ; absent, un administrateur le réveille), `removing` qu'il est en cours de retrait, `erasable` que ses données peuvent être effacées, `attention` que l'agent ne peut pas le remettre en état seul (une alerte est ouverte, `message` dit pourquoi) ; absents sinon.
 - `cpu` et `memory` : capacité allouable du nœud, au format Kubernetes (cluster courant seulement).
