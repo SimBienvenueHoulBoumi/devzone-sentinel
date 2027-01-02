@@ -55,6 +55,8 @@ type Module struct {
 	MemoryBytes int64  `json:"memoryBytes"`
 	// Requires : modules à choisir avec celui-ci (l'agent refuse sinon).
 	Requires []string `json:"requires"`
+	// CanSleep : le module peut s'endormir quand il ne sert pas ; absent d'un agent plus ancien.
+	CanSleep bool `json:"canSleep,omitempty"`
 	// NeedsDomain : le module publie une adresse sous le domaine de la demande.
 	NeedsDomain bool `json:"needsDomain"`
 	// NeedsIssuer : le module exige l'émetteur autosigné (il vérifie Zitadel avec la CA de son certificat).
