@@ -91,6 +91,10 @@ func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "forbidden")
 		return
 	}
+	sc, ok := h.scopeOf(w, r, true)
+	if !ok {
+		return
+	}
 	limit := eventsDefaultLimit
 	if v := r.URL.Query().Get("limit"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
@@ -99,8 +103,8 @@ func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	// Un tableau vide doit sortir en "[]" et non en "null" : le frontend itère sur la liste.
 	out := []events.Event{}
-	if h.bus != nil {
-		out = h.bus.Recent(limit)
+	if sc.bus != nil {
+		out = sc.bus.Recent(limit)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -118,7 +122,11 @@ func (h *Handler) handleEventsStream(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "forbidden")
 		return
 	}
-	if h.bus == nil {
+	sc, ok := h.scopeOf(w, r, true)
+	if !ok {
+		return
+	}
+	if sc.bus == nil {
 		writeError(w, http.StatusServiceUnavailable, "unavailable")
 		return
 	}
@@ -129,7 +137,7 @@ func (h *Handler) handleEventsStream(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Le replay et l'inscription se font sous le même verrou du bus : aucun événement n'est perdu entre les deux.
-	replay, ch, cancel := h.bus.SubscribeFrom(r.Header.Get("Last-Event-ID"))
+	replay, ch, cancel := sc.bus.SubscribeFrom(r.Header.Get("Last-Event-ID"))
 	// Pourquoi annuler ici : c'est le seul endroit où l'abonné est détaché, quelle que soit la sortie de la fonction.
 	defer cancel()
 

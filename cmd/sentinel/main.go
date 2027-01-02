@@ -27,6 +27,7 @@ import (
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/localreg"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/members"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/metrics"
+	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/remote"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/repair"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/saturation"
 	"github.com/SimBienvenueHoulBoumi/devzone-sentinel/internal/settings"
@@ -173,6 +174,16 @@ func main() {
 		// Autorité privée du certificat de la plateforme : publiée aux agents, son empreinte dans la commande.
 		WithPlatformCA(os.Getenv("PLATFORM_CA_FILE")).
 		WithAudit(auditSvc)
+	// Clusters distants (#291) : leur agent rapporte leur état, la console ne s'y connecte jamais.
+	var supervisor *remote.Supervisor
+	if auditSvc != nil {
+		supervisor = remote.New(clusterRegistry, auditSvc, remote.Options{
+			NotReadyAfter: cfg.NotReadyAfter, Retention: cfg.MetricsRetention,
+			SaturationPercent: cfg.SaturationPercent, SaturationSamples: cfg.SaturationSamples,
+		}, logger, time.Now)
+		auditSvc.WithSupervision(supervisor.Handle)
+		handler = handler.WithRemote(supervisor)
+	}
 	// Mises à jour à la demande (#220) : seulement dans le cluster, où vivent les déploiements de la console.
 	var online *updates.Online
 	if ownNamespace != "" {
@@ -215,6 +226,9 @@ func main() {
 
 	transitions := watcher.Subscribe()
 	go collector.Run(ctx)
+	if supervisor != nil {
+		go supervisor.Run(ctx)
+	}
 	if online != nil {
 		go online.Run(ctx)
 	}

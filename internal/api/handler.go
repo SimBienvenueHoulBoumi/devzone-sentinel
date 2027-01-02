@@ -59,7 +59,9 @@ type Handler struct {
 	// localCluster : lancement hors cluster sans registre (#99), le cluster du kubeconfig est surveillé directement.
 	localCluster bool
 	// agentLimit limite le débit de /api/agents/*, par adresse.
-	agentLimit   *ipLimiter
+	agentLimit *ipLimiter
+	// remotes porte l'état des clusters distants (#291) ; nil, le paramètre « cluster » répond 503.
+	remotes      RemoteClusters
 	groupsHeader string
 	Now          func() time.Time
 	// Heartbeat est la période du battement de cœur du flux SSE ; injectable pour les tests.

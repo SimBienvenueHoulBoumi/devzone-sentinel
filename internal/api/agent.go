@@ -47,6 +47,8 @@ type heartbeatBody struct {
 	// RepairKinds are the repairs the agent can run, Repairs their checked results (devzone-agent #233).
 	RepairKinds []string                `json:"repairKinds"`
 	Repairs     []clusters.RepairResult `json:"repairs"`
+	// Supervision: the agent answers the supervision instruction (devzone-agent #350).
+	Supervision bool `json:"supervision"`
 }
 
 // handleAgentRegister exchanges a registration token for the cluster identity. Without SSO, the token is authoritative.
@@ -147,13 +149,18 @@ func (h *Handler) serveAgent(ctx context.Context, conn *websocket.Conn, cluster 
 				return
 			}
 			info := clusters.AgentInfo{KubeVersion: hb.KubeVersion, AgentVersion: hb.AgentVersion, Nodes: hb.Nodes, Profile: hb.Profile, Base: hb.Base, Health: hb.Health,
-				RepairKinds: hb.RepairKinds, Repairs: hb.Repairs}
+				RepairKinds: hb.RepairKinds, Repairs: hb.Repairs, Supervision: hb.Supervision}
 			if err := h.registry.Heartbeat(cluster, info); err != nil {
 				_ = conn.Close(websocket.StatusPolicyViolation, "invalid message")
 				return
 			}
 		case "inventory":
 			if h.auditSvc == nil || !h.auditSvc.Enabled() || h.auditSvc.HandleInventory(cluster.ID, data) != nil {
+				_ = conn.Close(websocket.StatusPolicyViolation, "invalid message")
+				return
+			}
+		case audit.SupervisionType:
+			if h.auditSvc == nil || !h.auditSvc.Enabled() || h.auditSvc.HandleSupervision(cluster.ID, data) != nil {
 				_ = conn.Close(websocket.StatusPolicyViolation, "invalid message")
 				return
 			}

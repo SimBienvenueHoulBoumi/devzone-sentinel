@@ -89,6 +89,8 @@ type Service struct {
 	tunings map[string]SettingsRequest
 	// repairs holds, by nonce, the channel that receives the agent's answer to a repair.
 	repairs map[string]chan agentAnswer
+	// supervise receives the reports of remote clusters; nil, they are refused.
+	supervise func(clusterID string, report json.RawMessage) error
 }
 
 // NewService builds the audit service. A nil signer disables the routes; a nil now uses the system clock.
@@ -161,10 +163,28 @@ func (s *Service) Request(ctx context.Context, clusterID, actor string) (Instruc
 	return s.send(ctx, view, actor, ActionInventory, "")
 }
 
-// send signs an instruction, queues it on the cluster's active link and records the send in Activity.
+// send delivers an instruction asked by someone and records it in Activity.
 func (s *Service) send(ctx context.Context, view clusters.View, actor, action, params string) (Instruction, error) {
-	clusterID, clusterName := view.ID, view.Name
 	actor = cleanActor(actor)
+	ins, err := s.deliver(ctx, view.ID, action, params)
+	if err != nil {
+		return Instruction{}, err
+	}
+	s.log.Info("instruction sent", "clusterId", view.ID, "action", ins.Action, "actor", actor)
+	if s.bus != nil {
+		s.bus.Publish(events.Event{
+			Source:   events.SourceConsole,
+			Kind:     events.KindCluster,
+			Severity: events.SeverityInfo,
+			Subject:  view.Name,
+			Message:  fmt.Sprintf("instruction %q sent to cluster %q by %s", ins.Action, view.Name, actor),
+		})
+	}
+	return ins, nil
+}
+
+// deliver signs an instruction and queues it on the cluster's active link.
+func (s *Service) deliver(ctx context.Context, clusterID, action, params string) (Instruction, error) {
 	ins, err := s.signer.SignWithParams(action, params, s.now())
 	if err != nil {
 		return Instruction{}, err
@@ -208,16 +228,6 @@ func (s *Service) send(ctx context.Context, view clusters.View, actor, action, p
 		return Instruction{}, ErrNotConnected
 	}
 
-	s.log.Info("instruction sent", "clusterId", clusterID, "action", ins.Action, "actor", actor)
-	if s.bus != nil {
-		s.bus.Publish(events.Event{
-			Source:   events.SourceConsole,
-			Kind:     events.KindCluster,
-			Severity: events.SeverityInfo,
-			Subject:  clusterName,
-			Message:  fmt.Sprintf("instruction %q sent to cluster %q by %s", ins.Action, clusterName, actor),
-		})
-	}
 	return ins, nil
 }
 

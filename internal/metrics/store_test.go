@@ -107,3 +107,27 @@ func TestImportDropsPointsOutsideWindow(t *testing.T) {
 		t.Fatalf("import: %+v, want a single point (value 2)", got)
 	}
 }
+
+func TestStoreForgetsTheSeriesOfWhatIsGone(t *testing.T) {
+	s := NewStore(time.Hour, time.Minute)
+	at := time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC)
+	job := SeriesKey{Metric: MetricMemory, Scope: ScopeApp, Name: "jobs/once", Unit: UnitBytes}
+	app := SeriesKey{Metric: MetricMemory, Scope: ScopeApp, Name: "shop/web", Unit: UnitBytes}
+	s.Append(job, at, 1)
+	for i := 0; i <= 59; i++ {
+		s.Append(app, at.Add(time.Duration(i)*time.Minute), 1)
+	}
+	if len(s.Export()) != 2 {
+		t.Fatal("a series was dropped while its points are still served")
+	}
+	for i := 60; i <= 80; i++ {
+		s.Append(app, at.Add(time.Duration(i)*time.Minute), 1)
+	}
+	left := s.Export()
+	if len(left) != 1 || left[0].Key != app {
+		t.Fatalf("series left: %v", left)
+	}
+	if n := len(left[0].Points); n != 61 {
+		t.Fatalf("%d points, want the retention", n)
+	}
+}

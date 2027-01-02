@@ -20,7 +20,8 @@ func newRing(capacity int) *ring {
 	if capacity < 1 {
 		capacity = 1
 	}
-	return &ring{buf: make([]Point, 0, capacity), capacity: capacity}
+	// Le tampon grandit avec les points : une série brève (un Job) ne réserve pas 24 h d'avance.
+	return &ring{capacity: capacity}
 }
 
 // push ajoute un point et écrase le plus ancien si le tampon est plein.
@@ -50,6 +51,34 @@ type Store struct {
 	retention time.Duration
 	capacity  int
 	series    map[SeriesKey]*ring
+	// pruned : dernier ménage des séries éteintes.
+	pruned time.Time
+}
+
+// pruneEvery : période du ménage des séries dont plus aucun point n'est servi.
+const pruneEvery = 10 * time.Minute
+
+// pruneLocked retire les séries dont le dernier point a passé la rétention. Pourquoi : chaque Job, chaque application
+// supprimée laisse une série ; gardées, elles feraient grossir la mémoire sans fin. L'appelant tient le verrou.
+func (s *Store) pruneLocked(now time.Time) {
+	if s.retention <= 0 || now.Sub(s.pruned) < pruneEvery {
+		return
+	}
+	s.pruned = now
+	cutoff := now.Add(-s.retention)
+	for key, r := range s.series {
+		if last, ok := r.last(); !ok || last.Before(cutoff) {
+			delete(s.series, key)
+		}
+	}
+}
+
+// last renvoie la date du point le plus récent.
+func (r *ring) last() (time.Time, bool) {
+	if len(r.buf) == 0 {
+		return time.Time{}, false
+	}
+	return r.buf[(r.head+len(r.buf)-1)%len(r.buf)].Time, true
 }
 
 // NewStore crée un magasin. La capacité de chaque tampon couvre la rétention à la cadence de collecte.
@@ -65,6 +94,7 @@ func NewStore(retention, interval time.Duration) *Store {
 func (s *Store) Append(key SeriesKey, at time.Time, value float64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.pruneLocked(at)
 	r, ok := s.series[key]
 	if !ok {
 		r = newRing(s.capacity)
