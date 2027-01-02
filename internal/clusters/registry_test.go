@@ -409,3 +409,25 @@ func containsMessage(msgs []string, sub string) bool {
 	}
 	return false
 }
+
+// The links, the applications and the metrics come from that cluster only: the console must not show them for another.
+func TestListMarksTheClusterThatHostsTheConsole(t *testing.T) {
+	for local, want := range map[string]string{"lab-1": "lab-1", "": "", "elsewhere": ""} {
+		env := newTestEnv(t)
+		env.register(t, "lab-1")
+		env.register(t, "lab-2")
+		views, err := env.reg.WithLocal(local).List(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		for _, v := range views {
+			if v.Current {
+				got += v.Name
+			}
+		}
+		if got != want {
+			t.Errorf("local %q: marked %q, want %q", local, got, want)
+		}
+	}
+}

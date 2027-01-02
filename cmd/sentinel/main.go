@@ -117,7 +117,7 @@ func main() {
 	// Registre des clusters : la ConfigMap est lue et écrite dans le namespace du pod, jamais créée.
 	// PLATFORM_URL figure dans la commande d'installation donnée à l'utilisateur.
 	clusterStore := clusters.NewStore(client, ownNamespace, os.Getenv("CLUSTERS_CONFIGMAP"), logger)
-	clusterRegistry := clusters.NewRegistry(clusterStore, bus, logger, time.Now)
+	clusterRegistry := clusters.NewRegistry(clusterStore, bus, logger, time.Now).WithLocal(os.Getenv("LOCAL_CLUSTER_NAME"))
 	platformURL := os.Getenv("PLATFORM_URL")
 	logger.Info("cluster registry", "configmap", os.Getenv("CLUSTERS_CONFIGMAP"), "platform_configured", platformURL != "")
 
