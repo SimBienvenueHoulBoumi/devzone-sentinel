@@ -44,6 +44,20 @@ type Memory struct {
 	Total     int64 `json:"total,omitempty"`
 }
 
+// SharesMemory : le module rend sa mémoire quand il ne sert pas ; lui et ses semblables se relaient. Pas encore installé, il
+// suivra la gestion automatique.
+func (b *Base) SharesMemory(m Module) bool {
+	if b == nil {
+		return false
+	}
+	for _, s := range b.Modules {
+		if s.Name == m.Name {
+			return s.CanSleep && (s.Asleep || (s.IdleAfter != nil && *s.IdleAfter > 0))
+		}
+	}
+	return m.CanSleep && b.Memory != nil && b.Memory.Automatic
+}
+
 // ValidLimit : limite de mémoire que l'agent accepte, en pour cent.
 func ValidLimit(percent int) bool { return percent >= 50 && percent <= 95 }
 
