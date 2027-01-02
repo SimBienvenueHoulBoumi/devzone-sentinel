@@ -121,9 +121,9 @@ type ModuleUpdate struct {
 func (u *ModuleUpdate) Moving() bool { return u != nil && u.Step != StepFailed }
 
 // versionRe : version choisie dans la console. Pourquoi strict : elle entre dans des paramètres signés.
-var versionRe = regexp.MustCompile(`^\d{1,6}\.\d{1,6}\.\d{1,6}$`)
+var versionRe = regexp.MustCompile(`^\d{1,6}\.\d{1,6}(\.\d{1,6})?$`)
 
-// ValidVersion : version de la forme X.Y.Z.
+// ValidVersion : version de la forme X.Y.Z, ou X.Y comme PostgreSQL.
 func ValidVersion(v string) bool { return versionRe.MatchString(v) }
 
 // validUpdate borne les versions et la mise à jour d'un module.

@@ -893,6 +893,7 @@ Catalogue du socle, envoyé par l'agent dans ses battements (`base.catalog`), et
 }
 ```
 
+- `catalog[].connection` (facultatif) : comment une application joint un service sans page web, ou en plus d'elle : `host`, `port`, `service` et `localPort` (pour `kubectl port-forward`), `username`, `passwordKey` (clé du Secret `secret`), `database`, `env` (`name`, `value`, où `{host}`, `{port}` et `{password}` sont à remplacer). Aucun mot de passe n'y figure.
 - `version` : dernier changement de version demandé (`module`, `to`, `version`, `actor`, `requestedAt`, `answered`, `accepted`, `error`), `null` sans demande.
 - `settings` : dernier réglage demandé (`module`, `idleAfter`, `economy`, `automatic`, ou `memory` pour la gestion automatique ; `actor`, `requestedAt`, `answered`, `accepted`, `error`), `null` sans demande.
 - `standby` (dernière mise en veille ou dernier réveil) vaut `null` sans demande.

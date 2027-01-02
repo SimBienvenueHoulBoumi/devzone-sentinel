@@ -61,6 +61,29 @@ type Module struct {
 	NeedsDomain bool `json:"needsDomain"`
 	// NeedsIssuer : le module exige l'émetteur autosigné (il vérifie Zitadel avec la CA de son certificat).
 	NeedsIssuer bool `json:"needsIssuer"`
+	// Connection : comment une application joint le module ; absent d'un service qui s'ouvre dans un navigateur.
+	Connection *Connection `json:"connection,omitempty"`
+}
+
+// Connection : accès d'une application à un service. Jamais de mot de passe : {password} tient sa place.
+type Connection struct {
+	Host string `json:"host"`
+	Port int64  `json:"port"`
+	// Service et LocalPort : Service à joindre par « kubectl port-forward », et port à transférer.
+	Service   string `json:"service"`
+	LocalPort int64  `json:"localPort"`
+	Username  string `json:"username"`
+	// PasswordKey : clé du mot de passe dans le Secret du module.
+	PasswordKey string `json:"passwordKey"`
+	Database    string `json:"database,omitempty"`
+	// Env : variables d'environnement d'une application ; la console y remplace {host}, {port} et {password}.
+	Env []EnvVar `json:"env"`
+}
+
+// EnvVar : variable d'environnement proposée.
+type EnvVar struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 // CatalogOrLegacy renvoie le catalogue envoyé par l'agent, ou celui des agents plus anciens.
@@ -83,6 +106,12 @@ var (
 	// paramètres signés, et le Secret dans une commande que l'utilisateur copie.
 	kubeName   = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
 	secretName = regexp.MustCompile(`^[a-z0-9][-a-z0-9]*/[a-z0-9][-a-z0-9.]*$`)
+	// dnsName, plainWord, envName, envValue : bornes d'un accès. Pourquoi strict : la console les met dans des commandes
+	// que l'utilisateur copie ; ni espace, ni guillemet, ni rien qu'un terminal interprète.
+	dnsName    = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$`)
+	plainWord  = regexp.MustCompile(`^[A-Za-z0-9][-A-Za-z0-9_.]{0,62}$`)
+	envName    = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,62}$`)
+	envValue   = regexp.MustCompile(`^[-A-Za-z0-9_.:/?=&@{}+,]{1,512}$`)
 	roleLevels = map[string]bool{"read": true, "use": true, "administer": true}
 )
 
@@ -96,7 +125,7 @@ func validCatalog(c []Module) bool {
 	for _, m := range c {
 		if !name(m.Name) || !name(m.Namespace) || seen[m.Name] || m.MemoryBytes < 0 ||
 			len(m.Roles) > maxCatalogList || len(m.Requires) > maxCatalogList || !validEntry(m.Entry) ||
-			(m.Secret != "" && (len(m.Secret) > maxCatalogText || !secretName.MatchString(m.Secret))) {
+			(m.Secret != "" && (len(m.Secret) > maxCatalogText || !secretName.MatchString(m.Secret))) || !validConnection(m) {
 			return false
 		}
 		for _, text := range []string{m.Title.FR, m.Title.EN, m.About.FR, m.About.EN} {
@@ -117,6 +146,18 @@ func validCatalog(c []Module) bool {
 		}
 	}
 	return true
+}
+
+// validConnection : absent, ou complet et sans rien qu'un terminal interprète ; le mot de passe se lit dans le Secret.
+func validConnection(m Module) bool {
+	c := m.Connection
+	if c == nil {
+		return true
+	}
+	port := func(p int64) bool { return p > 0 && p < 65536 }
+	return m.Secret != "" && dnsName.MatchString(c.Host) && kubeName.MatchString(c.Service) && port(c.Port) && port(c.LocalPort) &&
+		plainWord.MatchString(c.Username) && plainWord.MatchString(c.PasswordKey) && (c.Database == "" || plainWord.MatchString(c.Database)) &&
+		len(c.Env) <= maxCatalogList && !slices.ContainsFunc(c.Env, func(e EnvVar) bool { return !envName.MatchString(e.Name) || !envValue.MatchString(e.Value) })
 }
 
 // validEntry : vide, ou adresse http(s) avec un hôte, sans identifiants.
