@@ -203,16 +203,12 @@ func (w *Watcher) onDelete(obj any) {
 	w.applyMu.Lock()
 	defer w.applyMu.Unlock()
 	prev, had := w.store.Delete(key)
-	if !had || prev.Healthy || w.events == nil {
+	if !had || w.events == nil {
 		return
 	}
-	w.events.Publish(events.Event{
-		Source:   events.SourceSentinel,
-		Kind:     events.KindAppRecovered,
-		Severity: events.SeverityInfo,
-		Subject:  key.Namespace + "/" + key.Name,
-		Message:  string(key.Kind) + " deleted",
-	})
+	if ev, ok := Deletion(prev); ok {
+		w.events.Publish(ev)
+	}
 }
 
 func (w *Watcher) onDeployment(obj any) {
@@ -302,24 +298,43 @@ func (w *Watcher) apply(state AppState) {
 }
 
 // publishTransition publie un événement quand une application passe en erreur ou se rétablit.
-// Pourquoi ignorer un simple changement de raison : passer de NotReady à CrashLoopBackOff reste une erreur déjà signalée.
-// Une application vue pour la première fois en erreur est signalée : un démarrage sur un cluster déjà cassé doit l'afficher.
 func (w *Watcher) publishTransition(prev AppState, had bool, state AppState) {
 	if w.events == nil {
 		return
 	}
-	name := state.Key.Namespace + "/" + state.Key.Name
+	if ev, ok := Transition(prev, had, state); ok {
+		w.events.Publish(ev)
+	}
+}
+
+// Transition donne l'événement d'une application qui passe en erreur ou se rétablit.
+// Pourquoi ignorer un simple changement de raison : passer de NotReady à CrashLoopBackOff reste une erreur déjà signalée.
+// Une application vue pour la première fois en erreur est signalée : un démarrage sur un cluster déjà cassé doit l'afficher.
+func Transition(prev AppState, had bool, state AppState) (events.Event, bool) {
 	switch {
 	case state.Healthy && had && !prev.Healthy:
-		w.events.Publish(events.Event{
-			Source:   events.SourceSentinel,
-			Kind:     events.KindAppRecovered,
-			Severity: events.SeverityInfo,
-			Subject:  name,
-			Message:  state.Key.Kind + " restored",
-		})
+		return recovery(state.Key, "restored"), true
 	case !state.Healthy && (!had || prev.Healthy):
-		w.events.Publish(unhealthyEvent(state))
+		return unhealthyEvent(state), true
+	}
+	return events.Event{}, false
+}
+
+// Deletion donne l'événement qui clôt l'alerte d'une application supprimée, si elle était en erreur.
+func Deletion(prev AppState) (events.Event, bool) {
+	if prev.Healthy {
+		return events.Event{}, false
+	}
+	return recovery(prev.Key, "deleted"), true
+}
+
+func recovery(key AppKey, what string) events.Event {
+	return events.Event{
+		Source:   events.SourceSentinel,
+		Kind:     events.KindAppRecovered,
+		Severity: events.SeverityInfo,
+		Subject:  key.Namespace + "/" + key.Name,
+		Message:  key.Kind + " " + what,
 	}
 }
 

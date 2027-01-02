@@ -46,10 +46,14 @@ func (h *Handler) handleMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	sc, ok := h.scopeOf(w, r, false)
+	if !ok {
+		return
+	}
 	now := h.Now()
 	series := []metrics.Series{}
-	if h.metrics != nil {
-		series = h.metrics.Query(metrics.Query{
+	if sc.metrics != nil {
+		series = sc.metrics.Query(metrics.Query{
 			Metric: params.metric,
 			Scope:  params.scope,
 			Unit:   params.unit,

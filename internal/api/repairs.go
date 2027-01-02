@@ -27,6 +27,15 @@ func (h *Handler) handleRepairs(w http.ResponseWriter, r *http.Request) {
 	if !h.allowRepairs(w, r, http.MethodGet) {
 		return
 	}
+	sc, ok := h.scopeOf(w, r, true)
+	if !ok {
+		return
+	}
+	if sc.remote {
+		// Les réparations d'un cluster distant appartiennent à son agent : la console n'en lance aucune.
+		writeJSON(w, http.StatusOK, repair.Status{Mode: repair.ModeOff, Problems: []repair.Problem{}})
+		return
+	}
 	writeJSON(w, http.StatusOK, h.repairsSvc.Status(r.Context()))
 }
 

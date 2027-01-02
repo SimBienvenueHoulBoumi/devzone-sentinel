@@ -13,23 +13,33 @@ import (
 // pods should contain pods from the same namespace; only pods owned by obj are considered.
 func Evaluate(obj any, pods []corev1.Pod, previous *AppState, now time.Time, notReadyAfter time.Duration) AppState {
 	key, desired, ready, labels, annotations := appInfo(obj)
-	state := AppState{
-		Key:         key,
-		Healthy:     true,
-		Since:       now,
-		Labels:      labels,
-		Annotations: annotations,
-	}
-
 	owned := filterOwnedPods(key, pods)
-	state.PodLabels = representativePodLabels(owned)
+	state := EvaluateCounts(Counts{Key: key, Desired: desired, Ready: ready, Waiting: waitingReason(owned),
+		OutOfMemory: outOfMemory(owned)}, previous, now, notReadyAfter)
+	state.Labels, state.Annotations, state.PodLabels = labels, annotations, representativePodLabels(owned)
+	return state
+}
+
+// Counts est ce qu'il faut savoir d'une application pour juger son état, d'où que cela vienne.
+type Counts struct {
+	Key            AppKey
+	Desired, Ready int32
+	// Waiting : raison d'attente d'un conteneur en erreur, vide s'il n'y en a pas.
+	Waiting     string
+	OutOfMemory bool
+}
+
+// EvaluateCounts juge l'état d'une application. Pourquoi à part : un cluster distant suit les mêmes règles que celui de
+// la console, alors que seul son agent voit ses pods.
+func EvaluateCounts(c Counts, previous *AppState, now time.Time, notReadyAfter time.Duration) AppState {
+	state := AppState{Key: c.Key, Healthy: true, Since: now}
 
 	// Immediate error: bad container wait reason.
-	if reason := waitingReason(owned); reason != "" {
+	if reason := c.Waiting; reason != "" {
 		state.Healthy = false
 		state.Reason = reason
 		state.Since = now
-		state.OutOfMemory = reason == ReasonCrashLoopBackOff && outOfMemory(owned)
+		state.OutOfMemory = reason == ReasonCrashLoopBackOff && c.OutOfMemory
 		// Preserve Since if already in same error state.
 		if previous != nil && !previous.Healthy && previous.Reason == reason {
 			state.Since = previous.Since
@@ -37,7 +47,7 @@ func Evaluate(obj any, pods []corev1.Pod, previous *AppState, now time.Time, not
 		return state
 	}
 
-	if ready >= desired {
+	if c.Ready >= c.Desired {
 		return state
 	}
 

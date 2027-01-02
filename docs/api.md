@@ -10,6 +10,21 @@ L'authentification repose sur l'en-tête configuré par `GROUPS_HEADER` (défaut
 Un en-tête absent ou vide signifie qu'aucun groupe n'est porté, donc aucun droit.
 Les groupes sont séparés par des virgules ; les espaces autour sont ignorés.
 
+## Cluster lu
+
+`GET /api/apps`, `/api/history`, `/api/metrics`, `/api/events`, `/api/events/stream` et `/api/repairs` acceptent
+`?cluster=<id>` (identifiant de `GET /api/clusters`). Sans lui, ou avec celui du cluster de la console, rien ne change.
+Pour un autre cluster, l'état vient de son agent, une fois par minute : mêmes règles de panne et de saturation, courbes
+sur 24 h, journal propre au cluster, le tout en mémoire (perdu au redémarrage de la console).
+
+- 404 `not_found` : cluster inconnu.
+- 409 `agent_too_old` : son agent ne sait pas rapporter cet état ; il faut le mettre à jour.
+- 503 `unavailable` : aucun rapport depuis 5 minutes. Un ancien état n'est jamais servi comme actuel ; les événements
+  déjà reçus restent lisibles.
+
+La console ne lance aucune réparation sur un cluster distant : `/api/history` y est vide et `/api/repairs` répond le
+mode `off`, sans incident. `memory_recommended` n'y a pas de série.
+
 ## Routes
 
 ### `GET /healthz`
