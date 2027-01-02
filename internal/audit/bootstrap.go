@@ -58,8 +58,9 @@ type BootstrapRequest struct {
 }
 
 // resolveModules vérifie les noms choisis (catalogue, sans doublon, dépendances présentes) et les renvoie dans
-// l'ordre du catalogue (dépendances d'abord), avec leur mémoire cumulée, Argo CD compris, et le besoin d'un domaine.
-func resolveModules(catalog []clusters.Module, names []string) ([]string, int64, bool, error) {
+// l'ordre du catalogue (dépendances d'abord), avec la mémoire à prévoir, Argo CD compris, et le besoin d'un domaine.
+// Ceux qui partagent leur mémoire (shares) comptent une fois, pour le plus gros : ils dorment à tour de rôle.
+func resolveModules(catalog []clusters.Module, names []string, shares func(clusters.Module) bool) ([]string, int64, bool, error) {
 	if len(names) == 0 {
 		return nil, 0, false, ErrNoModules
 	}
@@ -72,7 +73,7 @@ func resolveModules(catalog []clusters.Module, names []string) ([]string, int64,
 		chosen[name] = true
 	}
 	out := []string{}
-	total := ArgoCDMemoryBytes
+	total, largest := ArgoCDMemoryBytes, int64(0)
 	needsDomain := false
 	for _, m := range catalog {
 		if !chosen[m.Name] {
@@ -84,10 +85,14 @@ func resolveModules(catalog []clusters.Module, names []string) ([]string, int64,
 			}
 		}
 		needsDomain = needsDomain || m.NeedsDomain
-		total += m.MemoryBytes
+		if shares(m) {
+			largest = max(largest, m.MemoryBytes)
+		} else {
+			total += m.MemoryBytes
+		}
 		out = append(out, m.Name)
 	}
-	return out, total, needsDomain, nil
+	return out, total + largest, needsDomain, nil
 }
 
 // bootstrapParams construit les paramètres signés : modules, puis domaine et émetteur s'ils sont choisis.
@@ -150,7 +155,7 @@ func (s *Service) RequestBootstrap(ctx context.Context, clusterID, actor string,
 		return Instruction{}, err
 	}
 	catalog := view.Base.CatalogOrLegacy()
-	modules, needed, needsDomain, err := resolveModules(catalog, input.Modules)
+	modules, needed, needsDomain, err := resolveModules(catalog, input.Modules, view.Base.SharesMemory)
 	if err != nil {
 		return Instruction{}, err
 	}
