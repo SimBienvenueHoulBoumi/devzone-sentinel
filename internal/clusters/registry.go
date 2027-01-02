@@ -83,6 +83,8 @@ type View struct {
 	Base *Base `json:"base"`
 	// AgentVersion : version rapportée par l'agent (#220), vide tant qu'il ne s'est pas connecté.
 	AgentVersion string `json:"agentVersion,omitempty"`
+	// Current : ce cluster héberge la console ; ses liens, ses applications et ses mesures sont les seuls qu'elle lit.
+	Current bool `json:"current,omitempty"`
 	// Installed : voir Cluster.
 	Installed bool `json:"-"`
 }
@@ -117,6 +119,14 @@ type Registry struct {
 	presence map[string]*presence
 	// started : démarrage du registre ; borne les faits de santé publiés au premier battement d'un agent.
 	started time.Time
+	// local : nom du cluster qui héberge la console ; vide s'il n'est pas connu.
+	local string
+}
+
+// WithLocal donne le nom du cluster qui héberge la console. À appeler avant de servir les requêtes.
+func (r *Registry) WithLocal(name string) *Registry {
+	r.local = name
+	return r
 }
 
 // NewRegistry crée le registre. bus peut être nil ; now est injectable pour que les tests avancent le temps.
@@ -371,7 +381,8 @@ func (r *Registry) List(ctx context.Context) ([]View, error) {
 	now := r.now()
 	out := make([]View, 0, len(st.Clusters))
 	for _, c := range st.Clusters {
-		v := View{ID: c.ID, Installed: c.Installed, Name: c.Name, Environment: c.Environment, Status: StatusPending, Nodes: []NodeStatus{}}
+		v := View{ID: c.ID, Installed: c.Installed, Name: c.Name, Environment: c.Environment, Status: StatusPending, Nodes: []NodeStatus{},
+			Current: r.local != "" && c.Name == r.local}
 		if p := r.presence[c.ID]; p != nil {
 			v.Status = statusAt(p, now)
 			v.KubeVersion = p.info.KubeVersion
